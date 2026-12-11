@@ -4,8 +4,10 @@ import {
   parseEnrollment, parseSurvey, privateParentText, profileDiffs, questionsEchoPrivate, sanitizeDiff,
   suggestedDecisions, validSendTime, type Enrollment, type MapSnapshot, type ProposedDiff, type SelfReport,
 } from "../domain/family";
-import { categoryName, decisionById } from "../domain/lifemap";
+import { isCrisisText, isUnsafeText } from "../domain/refine";
+import { CATS, DECS, STAGES, categoryName, decisionById, stageForAge } from "../domain/lifemap";
 import { hashToken } from "./auth-service";
+import { createAiClient, extractJson, type AiClient } from "./ai";
 import { appUrl, issueToken, sendEmail } from "./email";
 import { hashPassword } from "./passwords";
 import type { ChildRecord, Store, UserRecord } from "./store";
@@ -123,21 +125,66 @@ export async function saveParentSurvey(store: Store, parent: UserRecord, childId
   return { ok: true as const, summary: guidanceSummary(row) };
 }
 
-export async function proposeEdit(store: Store, parent: UserRecord, childId: string, text: string) {
+const FALLBACK_NOTICE = "The smart editor was unavailable, so this used a simpler reading of your request. Preview it before you confirm.";
+
+function catalogForPrompt(): { categories: { id: string; name: string }[]; decisions: { id: string; title: string; categoryId: string }[] } {
+  return {
+    categories: CATS.map((cat) => ({ id: cat.id, name: cat.name })),
+    decisions: DECS.map((item) => ({ id: item.id, title: item.title, categoryId: item.cat })),
+  };
+}
+
+export async function proposeEdit(store: Store, parent: UserRecord, childId: string, text: string, ai: AiClient = createAiClient()) {
   if (!(await linked(store, parent.id, childId))) return { ok: false as const, status: 403, error: "That child is not linked to you." };
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return { ok: false as const, status: 400, error: "Write what you want to change." };
+  if (isCrisisText(cleaned)) {
+    return { ok: false as const, status: 400, error: "If someone is in danger, contact a local emergency number or call or text 988. That note was not sent on and was not turned into a plan change." };
+  }
+  if (isUnsafeText(cleaned)) return { ok: false as const, status: 400, error: "That request is outside what this app will plan for a teenager." };
   const actor = parent.displayName || "Your parent";
-  const drafted = draftParentEdit(text, actor);
-  if ("error" in drafted) return { ok: false as const, status: 400, error: drafted.error };
-  const proposal = sanitizeDiff(drafted, actor);
-  if (!proposal) return { ok: false as const, status: 400, error: "That change could not be prepared." };
   const record = await store.getChildRecord(childId);
   const before = record?.map ?? emptyMap();
+  const child = await store.findUserById(childId);
+  const surveys = await store.surveysForChild(childId);
+  const latest = surveys[surveys.length - 1] ?? null;
+  const age = child ? child.ageAtSignup : record?.enrollment.age ?? 13;
+  const stage = stageForAge(age);
+  let proposal: ProposedDiff | null = null;
+  let fallback = false;
+  try {
+    const raw = await ai.complete(
+      `You edit one child's life map for Blueprint For a Man. The boy is a teenager. Stay age-appropriate. No sexual content, substances how-tos, or anything illegal. Do not quote the parent's private notes back. Return only JSON: {"summary":"one sentence a teen can see","ops":[{"op":"add_goal","title":"...","decisionId":"h1"}]}. Ops may be add_goal, remove_goal (goalId of a parent-added goal), hide_category (categoryId, optional untilStage 0-5), show_category, focus_decision, unfocus_decision. Use only ids from the catalog. At most 8 ops. One request may need several ops.`,
+      JSON.stringify({
+        request: cleaned.slice(0, 800),
+        childAge: age,
+        stageIndex: stage,
+        stageLabel: STAGES[stage],
+        map: before,
+        catalog: catalogForPrompt(),
+        parentGuidance: guidanceSummary(latest),
+      }),
+    );
+    proposal = sanitizeDiff(extractJson(raw), actor, new Set(before.extraGoals.filter((goal) => goal.active).map((goal) => goal.id)));
+    if (!proposal) {
+      return { ok: false as const, status: 400, error: "Nothing in that request matched this child's map. Rephrase it using a goal, a category, or a decision from his map." };
+    }
+  } catch {
+    fallback = true;
+    const drafted = draftParentEdit(cleaned, actor);
+    if ("error" in drafted) {
+      return { ok: false as const, status: 400, error: `The smart editor was unavailable, and that wording didn't match a simple change. ${drafted.error}` };
+    }
+    proposal = sanitizeDiff(drafted, actor, new Set(before.extraGoals.filter((goal) => goal.active).map((goal) => goal.id)));
+    if (!proposal) return { ok: false as const, status: 400, error: "The smart editor was unavailable, and that wording didn't match a simple change. Try naming a goal to add or a category to set aside." };
+  }
+  if (!proposal) return { ok: false as const, status: 400, error: "That change could not be prepared." };
   const edit = {
-    id: crypto.randomUUID(), childId, actorId: parent.id, prompt: text.slice(0, 500), proposal,
+    id: crypto.randomUUID(), childId, actorId: parent.id, prompt: cleaned.slice(0, 500), proposal,
     before, after: null, status: "proposed" as const, createdAt: new Date().toISOString(),
   };
   await store.addEdit(edit);
-  return { ok: true as const, edit };
+  return { ok: true as const, edit, fallback, notice: fallback ? FALLBACK_NOTICE : undefined };
 }
 
 export async function confirmEdit(store: Store, parent: UserRecord, childId: string, editId: string) {
@@ -151,14 +198,19 @@ export async function confirmEdit(store: Store, parent: UserRecord, childId: str
   record.notices.push({ id: crypto.randomUUID(), text: `${parent.displayName || "Your parent"} updated your plan. ${edit.proposal.summary}`, at: new Date().toISOString() });
   await store.saveChildRecord(record);
   const plan = (await store.getPlan(childId)) ?? await store.savePlan(childId, {});
-  for (const op of edit.proposal.ops) {
-    if (op.op === "add_goal") {
-      const decision = decisionById(op.decisionId);
-      await store.insertTask({
-        id: crypto.randomUUID(), userId: childId, planId: plan.id,
-        sourceKey: `parent-goal:${edit.id}:${op.decisionId}`, kind: "goal", category: decision ? categoryName(decision.cat) : "From your parent",
-        title: op.title, detail: "Added by your parent.", dueOn: null, quarter: null, month: null, active: true, sortOrder: 1000,
-      });
+  const previousIds = new Set((edit.before.extraGoals).map((goal) => goal.id));
+  for (const goal of after.extraGoals.filter((item) => item.active && !previousIds.has(item.id))) {
+    const decision = decisionById(goal.decisionId);
+    await store.insertTask({
+      id: crypto.randomUUID(), userId: childId, planId: plan.id,
+      sourceKey: `parent-goal:${edit.id}:${goal.id}`, kind: "goal", category: decision ? categoryName(decision.cat) : "From your parent",
+      title: goal.title, detail: "Added by your parent.", dueOn: null, quarter: null, month: null, active: true, sortOrder: 1000,
+    });
+  }
+  for (const goal of after.extraGoals.filter((item) => !item.active && edit.before.extraGoals.some((earlier) => earlier.id === item.id && earlier.active))) {
+    const tasks = await store.listTasks(childId);
+    for (const task of tasks) {
+      if (task.active && task.sourceKey.includes(`:${goal.id}`)) await store.deactivateTask(task.id, childId);
     }
   }
   edit.status = "applied";
@@ -179,6 +231,12 @@ export async function undoEdit(store: Store, parent: UserRecord, childId: string
   const tasks = await store.listTasks(childId);
   for (const task of tasks) {
     if (task.sourceKey.startsWith(`parent-goal:${edit.id}`)) await store.deactivateTask(task.id, childId);
+  }
+  for (const op of edit.proposal.ops) {
+    if (op.op !== "remove_goal") continue;
+    for (const task of tasks) {
+      if (task.sourceKey.endsWith(`:${op.goalId}`)) await store.reactivateTask(task.id, childId);
+    }
   }
   edit.status = "undone";
   await store.saveEdit(edit);

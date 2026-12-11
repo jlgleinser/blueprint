@@ -178,6 +178,7 @@ export interface Store {
   listAccountability(): Promise<AccountabilitySettings[]>;
   insertTask(row: TaskRecord): Promise<void>;
   deactivateTask(id: string, userId: string): Promise<void>;
+  reactivateTask(id: string, userId: string): Promise<void>;
   updatePassword(id: string, passwordHash: string, emailVerifiedAt: string | null): Promise<void>;
 }
 
@@ -471,6 +472,12 @@ class DocStore implements Store {
     return this.tx(() => {
       const task = this.data.tasks.find((item) => item.id === id && item.userId === userId);
       if (task) task.active = false;
+    });
+  }
+  reactivateTask(id: string, userId: string): Promise<void> {
+    return this.tx(() => {
+      const task = this.data.tasks.find((item) => item.id === id && item.userId === userId);
+      if (task) task.active = true;
     });
   }
   updatePassword(id: string, passwordHash: string, emailVerifiedAt: string | null): Promise<void> {

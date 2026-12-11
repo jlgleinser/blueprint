@@ -34,11 +34,20 @@ Your dashboard includes a short note on how that input is shaping the plan.
 
 Open a child to see his profile, his character result, the career ranking, his goals, progress on each task, and recent check-in questions. You also see the life map with his current work highlighted.
 
-## Editing in plain language
+## Editing one child's map
 
-Type something like "add a goal for getting his pilot ground school done by summer" or "drop the dating category until 16." The app proposes a change. You preview it and confirm. Nothing reaches him until you confirm. You can undo it. The history of those changes is kept.
+Each child has his own map. A change for one boy does not touch his brother. The shared map at /map stays the same for everyone. You are only marking what this child is working on, hiding, or adding.
 
-He sees the new goal and a note that it came from a parent. He does not see your private survey.
+You write in your own words. The editor asks the AI to turn that into a small list of changes, then checks every id against the real map. You preview the list and confirm. Nothing reaches him until you confirm. You can undo it. The history of those changes is kept.
+
+Examples:
+
+- "Pause dating until 16, add a goal for ground school, and focus on sleep."
+- "Add a goal for getting his pilot ground school done by summer."
+- "Drop the dating category until 16."
+- "Stop focusing on the driver's license decision."
+
+If the AI service is down, the app says the smart editor was unavailable and tries a simpler reading. If nothing valid is left after the check, it asks you to rephrase. He sees a confirmed goal and a note that it came from a parent. He does not see your private survey.
 
 ## Accountability emails
 

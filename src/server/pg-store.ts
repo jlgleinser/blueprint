@@ -460,6 +460,9 @@ class PgStore implements Store {
   async deactivateTask(id: string, userId: string): Promise<void> {
     await this.pool.query("UPDATE tasks SET active = FALSE WHERE id = $1 AND user_id = $2", [id, userId]);
   }
+  async reactivateTask(id: string, userId: string): Promise<void> {
+    await this.pool.query("UPDATE tasks SET active = TRUE WHERE id = $1 AND user_id = $2", [id, userId]);
+  }
   async updatePassword(id: string, passwordHash: string, emailVerifiedAt: string | null): Promise<void> {
     await this.pool.query(
       "UPDATE users SET password_hash = $2, email_verified_at = COALESCE($3, email_verified_at) WHERE id = $1",

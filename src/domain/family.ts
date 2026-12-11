@@ -97,6 +97,7 @@ export interface MapSnapshot {
 
 export type DiffOp =
   | { op: "add_goal"; title: string; decisionId: string }
+  | { op: "remove_goal"; goalId: string }
   | { op: "hide_category"; categoryId: string; untilStage?: number }
   | { op: "show_category"; categoryId: string }
   | { op: "focus_decision"; decisionId: string }
@@ -236,7 +237,7 @@ export function draftParentEdit(text: string, actorName: string): ProposedDiff |
   return { error: "Try “add a goal for …” or “drop the dating category until 16.”" };
 }
 
-export function sanitizeDiff(raw: unknown, actorName: string): ProposedDiff | null {
+export function sanitizeDiff(raw: unknown, actorName: string, knownGoalIds?: Set<string>): ProposedDiff | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as { summary?: unknown; ops?: unknown };
   const summary = typeof row.summary === "string" ? row.summary.replace(/\s+/g, " ").trim().slice(0, 240) : "";
@@ -249,8 +250,11 @@ export function sanitizeDiff(raw: unknown, actorName: string): ProposedDiff | nu
     if (op.op === "add_goal" && typeof op.title === "string" && decisionById(op.decisionId)) {
       const title = op.title.replace(/\s+/g, " ").trim().slice(0, 140);
       if (title && !isUnsafeText(title)) ops.push({ op: "add_goal", title, decisionId: op.decisionId });
+    } else if (op.op === "remove_goal" && typeof op.goalId === "string" && knownGoalIds?.has(op.goalId)) {
+      ops.push({ op: "remove_goal", goalId: op.goalId });
     } else if (op.op === "hide_category" && CATS.some((cat) => cat.id === op.categoryId)) {
-      ops.push({ op: "hide_category", categoryId: op.categoryId, untilStage: op.untilStage });
+      const until = typeof op.untilStage === "number" && Number.isInteger(op.untilStage) && op.untilStage >= 0 && op.untilStage <= 5 ? op.untilStage : undefined;
+      ops.push(until === undefined ? { op: "hide_category", categoryId: op.categoryId } : { op: "hide_category", categoryId: op.categoryId, untilStage: until });
     } else if (op.op === "show_category" && CATS.some((cat) => cat.id === op.categoryId)) {
       ops.push({ op: "show_category", categoryId: op.categoryId });
     } else if (op.op === "focus_decision" && decisionById(op.decisionId)) {
@@ -258,7 +262,7 @@ export function sanitizeDiff(raw: unknown, actorName: string): ProposedDiff | nu
     } else if (op.op === "unfocus_decision" && decisionById(op.decisionId)) {
       ops.push({ op: "unfocus_decision", decisionId: op.decisionId });
     }
-    if (ops.length === 6) break;
+    if (ops.length === 8) break;
   }
   if (ops.length === 0) return null;
   return { summary: summary || `${actorName} updated the plan.`, ops };
@@ -288,6 +292,8 @@ export function applyOps(snapshot: MapSnapshot, ops: DiffOp[]): MapSnapshot {
         active: true,
         fromParent: true,
       });
+    } else if (op.op === "remove_goal") {
+      next.extraGoals = next.extraGoals.map((goal) => goal.id === op.goalId ? { ...goal, active: false } : goal);
     }
   }
   return next;

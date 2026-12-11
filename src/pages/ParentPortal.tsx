@@ -25,7 +25,7 @@ export function ParentPortal(props: { children: ChildCard[]; onOpenMap: (childId
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
-  const [proposal, setProposal] = useState<{ id: string; summary: string } | null>(null);
+  const [proposal, setProposal] = useState<{ id: string; summary: string; notice?: string } | null>(null);
   const [priorities, setPriorities] = useState<number[]>([]);
   const [concerns, setConcerns] = useState<string[]>([]);
   const [urgency, setUrgency] = useState(3);
@@ -130,9 +130,10 @@ export function ParentPortal(props: { children: ChildCard[]; onOpenMap: (childId
           <section className="panel">
             <h3>Edit his plan in plain language</h3>
             <textarea value={text} onChange={(event) => setText(event.target.value)} placeholder="Add a goal for getting his pilot ground school done by summer" />
-            <Button onClick={() => { void api<{ edit: { id: string; proposal: { summary: string } } }>(`/api/children/${childId}/edits`, { method: "POST", body: JSON.stringify({ text }) }).then((result) => setProposal({ id: result.edit.id, summary: result.edit.proposal.summary })); }}>Preview change</Button>
+            <Button onClick={() => { void api<{ edit: { id: string; proposal: { summary: string } }; notice?: string }>(`/api/children/${childId}/edits`, { method: "POST", body: JSON.stringify({ text }) }).then((result) => setProposal({ id: result.edit.id, summary: result.edit.proposal.summary, notice: result.notice })); }}>Preview change</Button>
             {proposal ? (
               <div className="note">
+                {proposal.notice ? <p className="faint">{proposal.notice}</p> : null}
                 <p>{proposal.summary}</p>
                 <Button variant="primary" onClick={() => { void api(`/api/children/${childId}/edits/${proposal.id}/confirm`, { method: "POST", body: "{}" }).then(() => api<Detail>(`/api/children/${childId}`)).then(setDetail); }}>Confirm</Button>
                 <Button onClick={() => { void api(`/api/children/${childId}/edits/${proposal.id}/undo`, { method: "POST", body: "{}" }); }}>Undo</Button>
