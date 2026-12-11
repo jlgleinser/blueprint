@@ -34,7 +34,7 @@ const FEATURES = [
   },
   {
     title: "A life map of the long decisions",
-    text: "Beside the year plan is a map of major decisions by stage of life: education, work, money, health, character, faith, relationships, fatherhood, friendship, home, citizenship, skills, safety, and legacy. The public map is open to anyone. His own plan can be highlighted on it when he is signed in.",
+    text: "Beside the year plan is a map of major decisions by stage of life: education, work, money, health, character, faith, relationships, family, friendship, home, citizenship, skills, safety, and legacy. There are two public maps, young men and young women, with the same stages. A signed-in child's plan is highlighted on their own map.",
   },
   {
     title: "Check-ins when he returns",
@@ -119,7 +119,7 @@ export function HomePage() {
       <section className="section-block panel">
         <p className="kicker">Look around before you sign up</p>
         <h2>The map is public. The docs explain the rest.</h2>
-        <p>You can read the life map without an account. The docs cover how to read it, each area of life, how check-ins are guarded, and what stays private.</p>
+        <p>You can read either life map without an account: <a href="/map">young men</a> or <a href="/map?for=young-women">young women</a>. The docs cover how to read them, each area of life, how check-ins are guarded, and what stays private.</p>
         <div className="row">
           <a className="btn primary" href="/map">Open the life map</a>
           <a className="btn" href="/docs/index">Read the docs</a>

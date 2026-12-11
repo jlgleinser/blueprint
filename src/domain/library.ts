@@ -708,7 +708,7 @@ export function pdfWrap(raw: string, size: number, bold: boolean, maxW: number):
 export interface PdfRow { cat: string; goal: string; why: string; bench: (string | null)[]; months: (string | null)[]; weekly: string[]; daily: string[] }
 export interface PdfInput {
   title: string; subtitle: string; traits: string[]; careers: { name: string; pct: number; route: string }[]; pathLine: string;
-  rows: PdfRow[]; months: string[]; qlabels: string[]; dateLine: string;
+  rows: PdfRow[]; months: string[]; qlabels: string[]; dateLine: string; brand?: string;
 }
 export const PDF_INK = "0.10 0.10 0.12";
 export const PDF_GRAY = "0.38 0.38 0.42";
@@ -770,7 +770,8 @@ export function makePlanPdf(inp: PdfInput): Uint8Array {
   };
 
   // Header
-  text(PM, y - 10, "BLUEPRINT FOR A MAN", 10, true, PDF_ACCENT);
+  const brand = inp.brand ?? "Blueprint For a Man";
+  text(PM, y - 10, brand.toUpperCase(), 10, true, PDF_ACCENT);
   y -= 14;
   para("My 2027 Plan", 26, true, PDF_INK, 0, 2);
   para(inp.subtitle, 13, false, PDF_INK, 0, 2);
@@ -820,7 +821,7 @@ export function makePlanPdf(inp: PdfInput): Uint8Array {
 
   // Footers
   const total = pages.length;
-  const finished = pages.map((c: string, i: number) => `${c}BT /F1 8 Tf ${PDF_GRAY} rg ${PM} 30 Td (${pdfEsc(pdfWin(`Blueprint For a Man  \u00b7  ${inp.title}`))}) Tj ET\nBT /F1 8 Tf ${PDF_GRAY} rg ${PW - PM - 50} 30 Td (Page ${i + 1} of ${total}) Tj ET\n`);
+  const finished = pages.map((c: string, i: number) => `${c}BT /F1 8 Tf ${PDF_GRAY} rg ${PM} 30 Td (${pdfEsc(pdfWin(`${brand}  \u00b7  ${inp.title}`))}) Tj ET\nBT /F1 8 Tf ${PDF_GRAY} rg ${PW - PM - 50} 30 Td (Page ${i + 1} of ${total}) Tj ET\n`);
 
   // Objects
   const objs: string[] = [];
@@ -838,7 +839,7 @@ export function makePlanPdf(inp: PdfInput): Uint8Array {
   const d = new Date();
   const p2 = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
   const stamp = `D:${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
-  objs[infoId] = `<< /Title (${pdfEsc(pdfWin(`My 2027 Plan - ${inp.title}`))}) /Author (Blueprint For a Man) /Producer (Blueprint For a Man) /CreationDate (${stamp}) >>`;
+  objs[infoId] = `<< /Title (${pdfEsc(pdfWin(`My 2027 Plan - ${inp.title}`))}) /Author (${pdfEsc(brand)}) /Producer (${pdfEsc(brand)}) /CreationDate (${stamp}) >>`;
   let out = "%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n";
   const offs: number[] = [];
   for (let k = 1; k <= infoId; k++) {

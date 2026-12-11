@@ -1,4 +1,5 @@
 import type { Career, CTag, Pillar, PlanGoal, Question } from "./library";
+import { isFemaleGender } from "./gender";
 
 export const INTERESTS = [
   { id: "sports", label: "Sports and moving" },
@@ -56,6 +57,9 @@ export const SETTINGS = [
 export const GENDERS = [
   { id: "young-man", label: "A young man" },
   { id: "boy", label: "A boy" },
+  { id: "young-woman", label: "A young woman" },
+  { id: "girl", label: "A girl" },
+  { id: "other", label: "Other" },
   { id: "unspecified", label: "Prefer not to say" },
 ] as const;
 
@@ -251,16 +255,19 @@ export function voiceFor(profile: Profile | null, bits: { title: string; archeLa
   const tuned = placeBits
     ? `Tuned for someone in ${placeBits}${likes ? ` who is into ${likes}` : ""}.`
     : likes ? `Tuned around your interest in ${likes}.` : "Tuned from the answers you give.";
+  const girl = isFemaleGender(profile?.gender);
+  const become = girl ? "become that woman" : "become that man";
+  const becomePronoun = girl ? "become her" : "become him";
   return {
     greeting,
     start: [
       `${name ? `${name}, ` : ""}twenty-one questions. Each one asks you to put four good choices in order, from most like you to least.`,
-      "Every choice is a good one, so ranking means giving something up. Your order shows what you value most, and what it will take to become that man.",
+      `Every choice is a good one, so ranking means giving something up. Your order shows what you value most, and what it will take to ${become}.`,
       tuned,
     ],
     reveal: name
-      ? `${name}, based on what you put first, here's what it will take to become him. ${tuned}`
-      : `Based on what you put first, here's what it will take to become him. ${tuned}`,
+      ? `${name}, based on what you put first, here's what it will take to ${becomePronoun}. ${tuned}`
+      : `Based on what you put first, here's what it will take to ${becomePronoun}. ${tuned}`,
     careers: [
       bits.topCareer ? `A strong match right now is ${bits.topCareer}.` : "",
       where && where !== "Outside the US" ? `Paths below are general, not a listing of jobs in ${where}.` : "Fit is relative to this list, not a prediction.",

@@ -12,6 +12,7 @@ export interface FamilyState {
   suggested?: string[];
   extraGoals?: { id: string; title: string; decisionId: string; active: boolean }[];
   hidden?: { id: string }[];
+  mapId?: "young-men" | "young-women";
 }
 
 export interface AppState {

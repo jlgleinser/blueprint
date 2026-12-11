@@ -18,6 +18,8 @@ interface Detail {
   history: { id: string; question: { prompt?: string }; answer: unknown }[];
   accountability: { daily: boolean; weekly: boolean; sendTime: string; timezone: string; parentSummary: boolean; paused: boolean } | null;
   edits: { id: string; status: string; proposal: { summary: string }; prompt: string }[];
+  mapId?: "young-men" | "young-women";
+  mapChoice?: "young-men" | "young-women" | null;
 }
 
 export function ParentPortal(props: { children: ChildCard[]; onOpenMap: (childId: string) => void }) {
@@ -76,7 +78,7 @@ export function ParentPortal(props: { children: ChildCard[]; onOpenMap: (childId
       </section>
       <section className="panel">
         <h3>Invite a child</h3>
-        <p className="faint">He must be 13 or older. Health notes stay private from him.</p>
+        <p className="faint">A child must be 13 or older. Health notes stay private from the child.</p>
         <form className="stack" onSubmit={(event) => { void enroll(event); }}>
           <input placeholder="First name" value={form.firstName} onChange={(event) => setForm({ ...form, firstName: event.target.value })} required />
           <input placeholder="Age" value={form.age} onChange={(event) => setForm({ ...form, age: event.target.value.replace(/\D/g, "") })} required />
@@ -85,7 +87,7 @@ export function ParentPortal(props: { children: ChildCard[]; onOpenMap: (childId
           <select value={form.schoolType} onChange={(event) => setForm({ ...form, schoolType: event.target.value })}>{SCHOOL_TYPES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
           <select value={form.region} onChange={(event) => setForm({ ...form, region: event.target.value })}>{US_STATES.map((item) => <option key={item}>{item}</option>)}</select>
           <input placeholder="Time zone" value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })} />
-          <input placeholder="His email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
+          <input placeholder="Child's email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required />
           <div className="row">{INTERESTS.slice(0, 6).map((item) => <button type="button" key={item.id} className={form.interests.includes(item.id) ? "choice on" : "choice"} onClick={() => setForm({ ...form, interests: form.interests.includes(item.id) ? form.interests.filter((id) => id !== item.id) : [...form.interests, item.id].slice(0, 3) })}>{item.label}</button>)}</div>
           <div className="row">{ABILITIES.slice(0, 4).map((item) => <button type="button" key={item.id} className={form.abilities.includes(item.id) ? "choice on" : "choice"} onClick={() => setForm({ ...form, abilities: form.abilities.includes(item.id) ? form.abilities.filter((id) => id !== item.id) : [...form.abilities, item.id].slice(0, 3) })}>{item.label}</button>)}</div>
           <textarea placeholder="Private health or learning notes. He will not see this." value={form.healthNotes} onChange={(event) => setForm({ ...form, healthNotes: event.target.value })} />
@@ -101,7 +103,18 @@ export function ParentPortal(props: { children: ChildCard[]; onOpenMap: (childId
             <ul>{detail.analysis.careers.map((career) => <li key={career.name}>{career.name} · {career.pct}% fit</li>)}</ul>
             <h3>Goals and tasks</h3>
             <ul>{detail.tasks.slice(0, 12).map((task) => <li key={task.id}>{task.category}: {task.title}</li>)}</ul>
-            <Button onClick={() => props.onOpenMap(detail.child.id)}>See his map</Button>
+            <a className="btn" href={`/map?for=${detail.mapId ?? "young-men"}`}>See this map</a>
+            <label className="field">Life map
+              <select aria-label="Life map" value={detail.mapId ?? "young-men"} onChange={(event) => {
+                const mapChoice = event.target.value === "young-women" ? "young-women" : "young-men";
+                void api(`/api/children/${childId}/map`, { method: "PUT", body: JSON.stringify({ mapChoice }) }).then(() => api<Detail>(`/api/children/${childId}`)).then(setDetail);
+              }}>
+                <option value="young-men">Young Men</option>
+                <option value="young-women">Young Women</option>
+              </select>
+            </label>
+            <p className="faint">{detail.mapChoice ? "You chose this map." : "This follows gender. If gender is missing or other, the young men's map is used until you choose."}</p>
+            {detail.mapChoice ? <Button onClick={() => { void api(`/api/children/${childId}/map`, { method: "PUT", body: JSON.stringify({ mapChoice: null }) }).then(() => api<Detail>(`/api/children/${childId}`)).then(setDetail); }}>Follow gender instead</Button> : null}
             {detail.diffs.length > 0 ? (
               <>
                 <h3>Where you and he differ</h3>

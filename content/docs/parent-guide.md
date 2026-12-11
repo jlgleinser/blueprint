@@ -58,3 +58,13 @@ Turn on daily, weekly, or both, and pick a send time in his time zone. The defau
 You can also ask for a weekly summary to your own email, after your email is verified.
 
 If the site has no email key yet, messages are logged and not delivered. That is the dry run.
+
+## Which map
+
+Each child has one life map. A girl or young woman is placed on the Life Map for Young Women. A boy or young man stays on the young men's map. If gender is missing, other, or prefer-not-to-say, the young men's map is used until you choose.
+
+On the child's page, the Life map menu sets an override. Follow gender instead clears it. The child confirms gender during setup. If you disagree, the difference shows on your dashboard, and your menu choice still wins.
+
+Edits are checked against that child's map. An id from the other map is ignored. The public page at /map can show either map. A link with `?for=young-women` opens the women's map. Highlights from one child's plan do not appear on the other map.
+
+The women's categories, and how the two maps share decisions, are in [Two life maps](/docs/two-maps). The peer-reviewed notes are in the [research basis](/docs/research-basis).
