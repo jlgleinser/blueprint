@@ -4,6 +4,10 @@ section: Reference
 order: 3
 ---
 
+## Do I enter a birthday to log in?
+
+No. A date of birth is only on sign up, so a new account can be checked as 18 or older. Log in is email and password. Forgot password is on that page. Your son is not asked for a birthday when he logs in.
+
 ## Can my son sign himself up?
 
 No. A parent or guardian who is 18 or older creates the account and sends an invite. He sets his own password when he accepts. He still has to be 13 or older.

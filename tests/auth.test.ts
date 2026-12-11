@@ -75,6 +75,12 @@ describe("auth", () => {
     expect(user?.birthdate).toBeNull();
     const bad = await handle(post("/api/auth/login", { login: "sam@example.com", password: "nope-nope" }), store);
     expect(bad.status).toBe(401);
+    const withBirthday = await handle(post("/api/auth/login", { login: "sam@example.com", password: "longpassword", birthdate: "1984-01-02" }), store);
+    expect(withBirthday.status).toBe(400);
+    expect(((await withBirthday.json()) as { code?: string }).code).toBe("no_birthday");
+    expect(withBirthday.headers.get("set-cookie")).toBeNull();
+    const withAge = await handle(post("/api/auth/login", { email: "sam@example.com", password: "longpassword", age: 40 }), store);
+    expect(withAge.status).toBe(400);
     const good = await handle(post("/api/auth/login", { login: "sam@example.com", password: "longpassword" }), store);
     expect(good.status).toBe(200);
     const me = await handle(new Request("http://localhost/api/state", { headers: { cookie: cookie.split(";")[0] ?? "" } }), store);
@@ -83,4 +89,46 @@ describe("auth", () => {
     expect(state.user.email).toBe("sam@example.com");
     expect(state.user.age).toBeGreaterThanOrEqual(13);
   });
+
+  it("requires a birthday or age at signup and still refuses anyone under 18", async () => {
+    const store = createMemoryStore();
+    const missing = await handle(post("/api/auth/signup", {
+      name: "Pat Parent",
+      email: "pat@example.com",
+      password: "longpassword",
+    }), store);
+    expect(missing.status).toBe(400);
+    expect(await store.findUserByLogin("pat@example.com")).toBeNull();
+
+    const tooYoung = await handle(post("/api/auth/signup", {
+      name: "Teen Alone",
+      email: "teen@example.com",
+      password: "longpassword",
+      birthdate: yearsAgo(17),
+    }), store);
+    expect(tooYoung.status).toBe(403);
+    expect(((await tooYoung.json()) as { code?: string }).code).toBe("needs_parent");
+    expect(await store.findUserByLogin("teen@example.com")).toBeNull();
+
+    const parent = await handle(post("/api/auth/signup", {
+      name: "Pat Parent",
+      email: "pat@example.com",
+      password: "longpassword",
+      birthdate: yearsAgo(18),
+    }), store);
+    expect(parent.status).toBe(201);
+    const user = await store.findUserByLogin("pat@example.com");
+    expect(user?.role).toBe("parent");
+    expect(user?.displayName).toBe("Pat Parent");
+    expect(user?.ageAtSignup).toBeGreaterThanOrEqual(18);
+    expect(user?.birthdate).toBe(yearsAgo(18));
+  });
 });
+
+function yearsAgo(years: number): string {
+  const now = new Date();
+  const day = new Date(Date.UTC(now.getUTCFullYear() - years, now.getUTCMonth(), now.getUTCDate()));
+  const month = String(day.getUTCMonth() + 1).padStart(2, "0");
+  const date = String(day.getUTCDate()).padStart(2, "0");
+  return `${day.getUTCFullYear()}-${month}-${date}`;
+}

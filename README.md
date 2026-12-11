@@ -20,12 +20,16 @@ A parent can invite several children and can add a second parent or guardian. Ev
 
 Accounts that already existed before this change are migrated in place. If `age_at_signup` is 18 or older, the account becomes a parent. If it is 13 to 17, it stays a child account with its own login and can be linked later by inviting that same email. No rows are deleted.
 
-Signup takes a username or an email (or both), a password, and either a date of birth or an age.
+The public homepage is `/`. Logged-out visitors land there. Log in is `/login`. Sign up is `/signup`. A signed-in parent still opens the parent portal, and a signed-in teen still opens his dashboard or builder.
+
+Sign up, on the page, asks for a name, an email, a password, and a date of birth. The date of birth is only collected there, so the server can check that the new account is 18 or older. Log in asks for email and password only, plus a forgot-password link. A login request that includes a birthday, a date of birth, or an age is refused and does not start a session. The API still accepts an integer age on signup for the same 18+ check. The website does not show that field.
+
+A child who accepts an invite still chooses his own username and password. He logs in later with the email on that invite. He is not asked for a birthday at login. His age was taken when he was enrolled.
 
 - Passwords are hashed with Node's `scrypt` and a random salt. The hash is stored. The password is not.
 - A login creates a random session token. The cookie holds the token. The database holds only its SHA-256 hash. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when the request arrived over HTTPS. Sessions last 90 days.
-- Age is checked before any row is written. Under 13 gets a refusal and nothing is stored. The users table also rejects an age under 13.
-- The age check uses the UTC calendar date. A birthday that is today in UTC counts as 13.
+- Age is checked before any row is written. Under 13 gets a refusal and nothing is stored. The users table also rejects an age under 13. A direct signup under 18 is refused the same way.
+- The age check uses the UTC calendar date. A birthday that is today in UTC counts as that age.
 
 Email verification, password reset, and Accountability reminders use the same mail adapter. Resend is the default sender when `RESEND_API_KEY` is set. With no key, messages are logged in `family_mail` and not delivered.
 
