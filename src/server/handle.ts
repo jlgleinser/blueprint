@@ -6,8 +6,10 @@ import { parseProfile } from "../domain/profile";
 import { draftsFromRows, periodKeyFor, summarize } from "../domain/tasks";
 import { utcDate } from "./age";
 import { createAiClient } from "./ai";
-import { hashToken, login, signup } from "./auth-service";
+import { hashToken, login, signup, startSession } from "./auth-service";
 import { currentAge } from "./age";
+import { childMapView, acceptChildInvite, acceptGuardianInvite, confirmEdit, createChildInvite, createGuardianInvite, parentChildPayload, proposeEdit, resetPassword, resetRequest, saveParentSurvey, saveSchedule, undoEdit } from "./family-service";
+import { privateParentText, questionsEchoPrivate } from "../domain/family";
 import { buildContext, checkedAnswers, generateQuestions, interpretAnswers } from "./refine-logic";
 import { StoreUnavailableError, getStore, type QaRecord, type Store, type UserRecord } from "./store";
 
@@ -143,7 +145,45 @@ async function stateFor(store: Store, user: UserRecord, session: { refinementPen
     })),
     explanation: adjustments.explanation || null,
     notes: adjustments.notes,
+    role: user.role,
+    family: user.role === "child" ? await childFamily(store, user) : { children: await parentChildren(store, user.id) },
   };
+}
+
+async function childFamily(store: Store, user: UserRecord) {
+  const record = await store.getChildRecord(user.id);
+  const surveys = await store.surveysForChild(user.id);
+  const latest = surveys[surveys.length - 1];
+  return childMapView(record, currentAge(user), latest?.concerns ?? []);
+}
+
+async function parentChildren(store: Store, parentId: string) {
+  const links = await store.linksForParent(parentId);
+  const children = [];
+  for (const link of links) {
+    const child = await store.findUserById(link.childId);
+    if (!child) continue;
+    children.push({ id: child.id, name: child.displayName, kind: link.kind, emailVerified: Boolean(child.emailVerifiedAt) });
+  }
+  return children;
+}
+
+async function guidanceFor(store: Store, user: UserRecord): Promise<string | null> {
+  if (user.role !== "child") return null;
+  const record = await store.getChildRecord(user.id);
+  const surveys = await store.surveysForChild(user.id);
+  const latest = surveys[surveys.length - 1] ?? null;
+  if (!latest && !record?.enrollment.healthNotes) return null;
+  return JSON.stringify({
+    instruction: "Private parent guidance. Do not quote it or tell the teen what a parent wrote. Follow the teen when you disagree. Skip topics under avoid.",
+    concerns: latest?.concerns ?? [],
+    priorities: latest?.priorities ?? [],
+    hope: latest?.hope ?? "",
+    worries: latest?.worries ?? "",
+    strengths: latest?.strengths ?? "",
+    avoid: latest?.avoid ?? "",
+    healthNotes: record?.enrollment.healthNotes ?? "",
+  });
 }
 
 async function saveTrackedPlan(store: Store, user: UserRecord, selectionsInput: unknown): Promise<void> {
@@ -207,6 +247,40 @@ async function route(req: Request, store: Store, path: string): Promise<Response
     return json({ ok: true }, 200, headers);
   }
 
+  if (req.method === "POST" && path === "/api/auth/forgot") {
+    const body = await readBody(req);
+    return json(await resetRequest(store, typeof body.email === "string" ? body.email : ""));
+  }
+  if (req.method === "POST" && path === "/api/auth/reset") {
+    const body = await readBody(req);
+    const result = await resetPassword(store, typeof body.token === "string" ? body.token : "", typeof body.password === "string" ? body.password : "");
+    if (!result.ok) return json({ error: result.error }, result.status);
+    return json({ ok: true });
+  }
+  if (req.method === "POST" && path === "/api/auth/verify") {
+    const body = await readBody(req);
+    const row = await store.findToken(hashToken(typeof body.token === "string" ? body.token : ""));
+    if (!row || row.purpose !== "verify") return json({ error: "That confirmation link is no longer valid." }, 400);
+    await store.updateUser(row.userId, { emailVerifiedAt: new Date().toISOString() });
+    await store.useToken(row.id, new Date().toISOString());
+    return json({ ok: true });
+  }
+  const inviteMatch = path.match(/^\/api\/invites\/([^/]+)$/);
+  if (inviteMatch && req.method === "GET") {
+    const invite = await store.findInvite(decodeURIComponent(inviteMatch[1] ?? ""));
+    if (!invite?.enrollment) return json({ error: "That invite is not available." }, 404);
+    const { healthNotes: _private, ...safe } = invite.enrollment;
+    return json({ firstName: safe.firstName, email: safe.email, schoolStage: safe.schoolStage, region: safe.region });
+  }
+  if (inviteMatch && req.method === "POST") {
+    const body = await readBody(req);
+    const result = await acceptChildInvite(store, decodeURIComponent(inviteMatch[1] ?? ""), String(body.username ?? ""), String(body.password ?? ""));
+    if (!result.ok) return json({ error: result.error }, result.status);
+    const headers = new Headers();
+    headers.append("set-cookie", cookie(await startSession(store, result.user), req, SESSION_MAX_AGE));
+    return json({ ok: true }, 201, headers);
+  }
+
   const auth = await sessionUser(req, store);
   if (!auth) return json({ error: "Log in to continue." }, 401);
   const { user } = auth;
@@ -225,6 +299,25 @@ async function route(req: Request, store: Store, path: string): Promise<Response
       onboardingDone: true,
       displayName: profile.displayName || user.displayName,
     });
+    if (user.role === "child") {
+      const record = await store.getChildRecord(user.id);
+      if (record) {
+        record.selfReport = {
+          firstName: profile.displayName || record.enrollment.firstName,
+          gender: profile.gender,
+          schoolStage: profile.schoolStage,
+          schoolType: record.enrollment.schoolType,
+          region: profile.region,
+          setting: profile.setting,
+          interests: profile.interests,
+          abilities: profile.abilities,
+          growth: profile.growth,
+          faith: profile.faith,
+          knownFor: typeof body.knownFor === "string" ? body.knownFor.slice(0, 200) : "",
+        };
+        await store.saveChildRecord(record);
+      }
+    }
     const rows: QaRecord[] = [
       ["name", "What should we call you?", profile.displayName],
       ["gender", "How should we talk about you?", profile.gender],
@@ -302,13 +395,23 @@ async function route(req: Request, store: Store, path: string): Promise<Response
       prompt: row.question.prompt || row.question.text || row.question.id || row.kind,
       answer: typeof row.answer === "string" ? row.answer : JSON.stringify(row.answer),
     }));
-    const generated = await generateQuestions(createAiClient(), buildContext({
+    const guidance = await guidanceFor(store, user);
+    let generated = await generateQuestions(createAiClient(), buildContext({
       age: currentAge(user),
       profile: user.onboarding,
       analysis,
       progress: snapshot.dashboard,
       history,
+      guidance,
     }));
+    if (generated.ok && guidance) {
+      const record = await store.getChildRecord(user.id);
+      const latest = (await store.surveysForChild(user.id)).slice(-1)[0] ?? null;
+      const secrets = privateParentText(record?.enrollment ?? null, latest);
+      if (questionsEchoPrivate(generated.questions.map((question) => `${question.prompt} ${question.why} ${(question.options ?? []).join(" ")}`), secrets)) {
+        generated = { ok: false, message: "New questions couldn't be prepared just now. You can continue, and we'll try again next time you log in." };
+      }
+    }
     if (!generated.ok) {
       await store.setRefinementPending(auth.sessionId, false);
       return json({ ok: false, fallback: true, message: generated.message });
@@ -395,6 +498,57 @@ async function route(req: Request, store: Store, path: string): Promise<Response
       message: interpreted.message,
       state: await stateFor(store, fresh ?? user, { refinementPending: false }, today),
     });
+  }
+
+  if (req.method === "POST" && path === "/api/children/invites") {
+    const result = await createChildInvite(store, user, await readBody(req));
+    if (!result.ok) return json({ error: result.error, code: "code" in result ? result.code : undefined }, result.status);
+    return json({ code: result.code, link: result.link }, 201);
+  }
+  const childMatch = path.match(/^\/api\/children\/([^/]+)(?:\/(.*))?$/);
+  if (childMatch) {
+    const childId = decodeURIComponent(childMatch[1] ?? "");
+    const rest = childMatch[2] ?? "";
+    if (req.method === "GET" && rest === "") {
+      const result = await parentChildPayload(store, user, childId);
+      if (!result.ok) return json({ error: result.error }, result.status);
+      return json(result);
+    }
+    if (req.method === "POST" && rest === "survey") {
+      const result = await saveParentSurvey(store, user, childId, await readBody(req));
+      if (!result.ok) return json({ error: result.error }, result.status);
+      return json(result);
+    }
+    if (req.method === "POST" && rest === "edits") {
+      const body = await readBody(req);
+      const result = await proposeEdit(store, user, childId, typeof body.text === "string" ? body.text : "");
+      if (!result.ok) return json({ error: result.error }, result.status);
+      return json(result);
+    }
+    const editAction = rest.match(/^edits\/([^/]+)\/(confirm|undo)$/);
+    if (req.method === "POST" && editAction) {
+      const editId = decodeURIComponent(editAction[1] ?? "");
+      const result = editAction[2] === "confirm" ? await confirmEdit(store, user, childId, editId) : await undoEdit(store, user, childId, editId);
+      if (!result.ok) return json({ error: result.error }, result.status);
+      return json(result);
+    }
+    if (req.method === "PUT" && rest === "accountability") {
+      const result = await saveSchedule(store, user, childId, await readBody(req));
+      if (!result.ok) return json({ error: result.error }, result.status);
+      return json(result);
+    }
+    if (req.method === "POST" && rest === "guardians") {
+      const body = await readBody(req);
+      const result = await createGuardianInvite(store, user, childId, typeof body.email === "string" ? body.email : "");
+      if (!result.ok) return json({ error: result.error }, result.status);
+      return json(result);
+    }
+  }
+  if (req.method === "POST" && path === "/api/guardians/accept") {
+    const body = await readBody(req);
+    const result = await acceptGuardianInvite(store, user, typeof body.code === "string" ? body.code : "");
+    if (!result.ok) return json({ error: result.error }, result.status);
+    return json(result);
   }
 
   return json({ error: "Not found." }, 404);

@@ -55,6 +55,9 @@ export async function signup(store: Store, body: SignupBody, now = new Date()): 
     }
     return { ok: false, status: 400, error: age.reason ?? "Check your age and try again." };
   }
+  if ((age.age ?? 0) < 18) {
+    return { ok: false, status: 403, code: "needs_parent", error: "Only a parent or guardian who is 18 or older can create an account. If you are 13 or older, ask a parent to invite you. Nothing you entered was saved." };
+  }
   const username = cleanLogin(body.username, 24);
   const email = cleanLogin(body.email, 200);
   const password = typeof body.password === "string" ? body.password : "";
@@ -77,7 +80,10 @@ export async function signup(store: Store, body: SignupBody, now = new Date()): 
     createdAt: now.toISOString(),
     displayName: null,
     onboarding: null,
-    onboardingDone: false,
+    onboardingDone: true,
+    role: "parent",
+    emailVerifiedAt: null,
+    timezone: "America/Chicago",
   };
   const created = await store.createUser(user);
   if (created === "taken") return { ok: false, status: 409, error: "That username or email is already in use." };
@@ -93,13 +99,7 @@ export async function signup(store: Store, body: SignupBody, now = new Date()): 
   return { ok: true, token, user };
 }
 
-export async function login(store: Store, loginName: unknown, password: unknown, now = new Date()): Promise<AuthOk | AuthNo> {
-  const name = cleanLogin(loginName, 200);
-  const pass = typeof password === "string" ? password : "";
-  const user = name ? await store.findUserByLogin(name) : null;
-  const hash = user?.passwordHash ?? await dummy();
-  const match = await verifyPassword(pass, hash);
-  if (!user || !match) return { ok: false, status: 401, error: "Username or password is incorrect." };
+export async function startSession(store: Store, user: UserRecord, now = new Date()): Promise<string> {
   const token = newToken();
   await store.createSession({
     id: crypto.randomUUID(),
@@ -107,8 +107,19 @@ export async function login(store: Store, loginName: unknown, password: unknown,
     tokenHash: hashToken(token),
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + SESSION_MS).toISOString(),
-    refinementPending: user.onboardingDone,
+    refinementPending: user.role === "child" && user.onboardingDone,
   });
+  return token;
+}
+
+export async function login(store: Store, loginName: unknown, password: unknown, now = new Date()): Promise<AuthOk | AuthNo> {
+  const name = cleanLogin(loginName, 200);
+  const pass = typeof password === "string" ? password : "";
+  const user = name ? await store.findUserByLogin(name) : null;
+  const hash = user?.passwordHash ?? await dummy();
+  const match = await verifyPassword(pass, hash);
+  if (!user || !match) return { ok: false, status: 401, error: "Username or password is incorrect." };
+  const token = await startSession(store, user, now);
   return { ok: true, token, user };
 }
 

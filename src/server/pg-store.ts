@@ -3,9 +3,11 @@ import type { Ranks } from "../domain/library";
 import type { PlanSelections } from "../domain/plan";
 import type { Profile } from "../domain/profile";
 import type { TaskDraft } from "../domain/tasks";
+import { normalizeUser } from "./store";
 import type {
-  AdjustmentRecord, CompletionRecord, PlanRecord, QaRecord, RefinementRecord, SessionRecord, Store, TaskRecord, UserRecord,
+  AdjustmentRecord, ChildRecord, CompletionRecord, EditRecord, InviteRecord, LinkRecord, MailRecord, PlanRecord, QaRecord, RefinementRecord, SessionRecord, Store, TaskRecord, TokenRecord, UserRecord,
 } from "./store";
+import type { AccountabilitySettings, ParentSurvey } from "../domain/family";
 
 export async function resolveDatabaseUrl(): Promise<string | null> {
   const direct = process.env.NETLIFY_DB_URL || process.env.DATABASE_URL;
@@ -59,6 +61,9 @@ function userFrom(row: Record<string, unknown>): UserRecord {
     displayName: row.display_name ? String(row.display_name) : null,
     onboarding: (row.onboarding as Profile | null) ?? null,
     onboardingDone: Boolean(row.onboarding_done),
+    role: row.role === "parent" ? "parent" : "child",
+    emailVerifiedAt: row.email_verified_at ? stamp(row.email_verified_at) : null,
+    timezone: row.timezone ? String(row.timezone) : "America/Chicago",
   };
 }
 
@@ -95,18 +100,18 @@ class PgStore implements Store {
   async findUserByLogin(login: string): Promise<UserRecord | null> {
     const key = login.trim().toLowerCase();
     const row = await this.one("SELECT * FROM users WHERE username = $1 OR email = $1", [key]);
-    return row ? userFrom(row) : null;
+    return row ? normalizeUser(userFrom(row)) : null;
   }
   async findUserById(id: string): Promise<UserRecord | null> {
     const row = await this.one("SELECT * FROM users WHERE id = $1", [id]);
-    return row ? userFrom(row) : null;
+    return row ? normalizeUser(userFrom(row)) : null;
   }
   async createUser(user: UserRecord): Promise<"ok" | "taken"> {
     try {
       await this.pool.query(
-        `INSERT INTO users (id, username, email, password_hash, birthdate, age_at_signup, created_at, display_name, onboarding, onboarding_done)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)`,
-        [user.id, user.username, user.email, user.passwordHash, user.birthdate, user.ageAtSignup, user.createdAt, user.displayName, user.onboarding ? JSON.stringify(user.onboarding) : null, user.onboardingDone],
+        `INSERT INTO users (id, username, email, password_hash, birthdate, age_at_signup, created_at, display_name, onboarding, onboarding_done, role, email_verified_at, timezone)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13)`,
+        [user.id, user.username, user.email, user.passwordHash, user.birthdate, user.ageAtSignup, user.createdAt, user.displayName, user.onboarding ? JSON.stringify(user.onboarding) : null, user.onboardingDone, user.role, user.emailVerifiedAt, user.timezone || "America/Chicago"],
       );
       return "ok";
     } catch (error) {
@@ -114,18 +119,23 @@ class PgStore implements Store {
       throw error;
     }
   }
-  async updateUser(id: string, patch: Partial<Pick<UserRecord, "displayName" | "onboarding" | "onboardingDone">>): Promise<void> {
+  async updateUser(id: string, patch: Partial<Pick<UserRecord, "displayName" | "onboarding" | "onboardingDone" | "emailVerifiedAt" | "timezone">>): Promise<void> {
     await this.pool.query(
       `UPDATE users SET
-         display_name = COALESCE($2, display_name),
+         display_name = CASE WHEN $2::text IS NULL THEN display_name ELSE $2 END,
          onboarding = CASE WHEN $3::jsonb IS NULL THEN onboarding ELSE $3::jsonb END,
-         onboarding_done = COALESCE($4, onboarding_done)
+         onboarding_done = COALESCE($4, onboarding_done),
+         email_verified_at = CASE WHEN $5::boolean THEN $6::timestamptz ELSE email_verified_at END,
+         timezone = COALESCE($7, timezone)
        WHERE id = $1`,
       [
         id,
         patch.displayName === undefined ? null : patch.displayName,
         patch.onboarding === undefined ? null : JSON.stringify(patch.onboarding),
         patch.onboardingDone === undefined ? null : patch.onboardingDone,
+        patch.emailVerifiedAt !== undefined,
+        patch.emailVerifiedAt ?? null,
+        patch.timezone === undefined ? null : patch.timezone,
       ],
     );
   }
@@ -339,6 +349,138 @@ class PgStore implements Store {
       [id, userId, reason.slice(0, 300)],
     );
   }
+  async linksForParent(parentId: string): Promise<LinkRecord[]> {
+    const rows = await this.many("SELECT * FROM family_links WHERE parent_id = $1", [parentId]);
+    return rows.map(linkFrom);
+  }
+  async linksForChild(childId: string): Promise<LinkRecord[]> {
+    const rows = await this.many("SELECT * FROM family_links WHERE child_id = $1", [childId]);
+    return rows.map(linkFrom);
+  }
+  async addLink(row: LinkRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO family_links (id, parent_id, child_id, kind, created_at) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (parent_id, child_id) DO NOTHING`,
+      [row.id, row.parentId, row.childId, row.kind, row.createdAt],
+    );
+  }
+  async createInvite(row: InviteRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO family_invites (id, code, parent_id, kind, enrollment, email, expires_at, accepted_user_id, created_at)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9)`,
+      [row.id, row.code, row.parentId, row.kind, row.enrollment ? JSON.stringify(row.enrollment) : null, row.email, row.expiresAt, row.acceptedUserId, row.createdAt],
+    );
+  }
+  async findInvite(code: string): Promise<InviteRecord | null> {
+    const row = await this.one("SELECT * FROM family_invites WHERE code = $1", [code]);
+    return row ? inviteFrom(row) : null;
+  }
+  async markInviteAccepted(id: string, userId: string): Promise<void> {
+    await this.pool.query("UPDATE family_invites SET accepted_user_id = $2 WHERE id = $1", [id, userId]);
+  }
+  async getChildRecord(childId: string): Promise<ChildRecord | null> {
+    const row = await this.one("SELECT payload FROM family_children WHERE child_id = $1", [childId]);
+    return row ? (row.payload as ChildRecord) : null;
+  }
+  async saveChildRecord(record: ChildRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO family_children (child_id, payload) VALUES ($1, $2::jsonb)
+       ON CONFLICT (child_id) DO UPDATE SET payload = EXCLUDED.payload`,
+      [record.childId, JSON.stringify(record)],
+    );
+  }
+  async addSurvey(row: ParentSurvey): Promise<void> {
+    await this.pool.query(
+      "INSERT INTO family_surveys (id, parent_id, child_id, payload, created_at) VALUES ($1,$2,$3,$4::jsonb,$5)",
+      [row.id, row.parentId, row.childId, JSON.stringify(row), row.createdAt],
+    );
+  }
+  async surveysForChild(childId: string): Promise<ParentSurvey[]> {
+    const rows = await this.many("SELECT payload FROM family_surveys WHERE child_id = $1 ORDER BY created_at", [childId]);
+    return rows.map((row) => row.payload as ParentSurvey);
+  }
+  async addEdit(row: EditRecord): Promise<void> {
+    await this.pool.query(
+      "INSERT INTO family_edits (id, child_id, payload, created_at) VALUES ($1,$2,$3::jsonb,$4)",
+      [row.id, row.childId, JSON.stringify(row), row.createdAt],
+    );
+  }
+  async listEdits(childId: string): Promise<EditRecord[]> {
+    const rows = await this.many("SELECT payload FROM family_edits WHERE child_id = $1 ORDER BY created_at", [childId]);
+    return rows.map((row) => row.payload as EditRecord);
+  }
+  async saveEdit(row: EditRecord): Promise<void> {
+    await this.pool.query("UPDATE family_edits SET payload = $2::jsonb WHERE id = $1", [row.id, JSON.stringify(row)]);
+  }
+  async createToken(row: TokenRecord): Promise<void> {
+    await this.pool.query(
+      "INSERT INTO family_tokens (id, user_id, purpose, token_hash, expires_at, used_at, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+      [row.id, row.userId, row.purpose, row.tokenHash, row.expiresAt, row.usedAt, row.createdAt],
+    );
+  }
+  async findToken(hash: string): Promise<TokenRecord | null> {
+    const row = await this.one("SELECT * FROM family_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()", [hash]);
+    if (!row) return null;
+    return {
+      id: String(row.id), userId: String(row.user_id), purpose: row.purpose as TokenRecord["purpose"],
+      tokenHash: String(row.token_hash), expiresAt: stamp(row.expires_at), usedAt: row.used_at ? stamp(row.used_at) : null, createdAt: stamp(row.created_at),
+    };
+  }
+  async useToken(id: string, at: string): Promise<void> {
+    await this.pool.query("UPDATE family_tokens SET used_at = $2 WHERE id = $1", [id, at]);
+  }
+  async addMail(row: MailRecord): Promise<void> {
+    await this.pool.query(
+      "INSERT INTO family_mail (id, user_id, kind, to_addr, subject, body, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+      [row.id, row.userId, row.kind, row.to, row.subject, row.body, row.status, row.createdAt],
+    );
+  }
+  async getAccountability(childId: string): Promise<AccountabilitySettings | null> {
+    const row = await this.one("SELECT payload FROM family_accountability WHERE child_id = $1", [childId]);
+    return row ? (row.payload as AccountabilitySettings) : null;
+  }
+  async saveAccountability(row: AccountabilitySettings): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO family_accountability (child_id, payload) VALUES ($1, $2::jsonb)
+       ON CONFLICT (child_id) DO UPDATE SET payload = EXCLUDED.payload`,
+      [row.childId, JSON.stringify(row)],
+    );
+  }
+  async listAccountability(): Promise<AccountabilitySettings[]> {
+    const rows = await this.many("SELECT payload FROM family_accountability", []);
+    return rows.map((row) => row.payload as AccountabilitySettings);
+  }
+  async insertTask(row: TaskRecord): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO tasks (id, user_id, plan_id, source_key, kind, category, title, detail, due_on, quarter, month, active, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [row.id, row.userId, row.planId, row.sourceKey, row.kind, row.category, row.title, row.detail, row.dueOn, row.quarter, row.month, row.active, row.sortOrder],
+    );
+  }
+  async deactivateTask(id: string, userId: string): Promise<void> {
+    await this.pool.query("UPDATE tasks SET active = FALSE WHERE id = $1 AND user_id = $2", [id, userId]);
+  }
+  async updatePassword(id: string, passwordHash: string, emailVerifiedAt: string | null): Promise<void> {
+    await this.pool.query(
+      "UPDATE users SET password_hash = $2, email_verified_at = COALESCE($3, email_verified_at) WHERE id = $1",
+      [id, passwordHash, emailVerifiedAt],
+    );
+  }
+}
+
+function linkFrom(row: Record<string, unknown>): LinkRecord {
+  return { id: String(row.id), parentId: String(row.parent_id), childId: String(row.child_id), kind: row.kind === "guardian" ? "guardian" : "parent", createdAt: stamp(row.created_at) };
+}
+function inviteFrom(row: Record<string, unknown>): InviteRecord {
+  return {
+    id: String(row.id), code: String(row.code), parentId: String(row.parent_id),
+    kind: row.kind === "guardian" ? "guardian" : "child",
+    enrollment: (row.enrollment as InviteRecord["enrollment"]) ?? null,
+    email: row.email ? String(row.email) : null,
+    expiresAt: stamp(row.expires_at),
+    acceptedUserId: row.accepted_user_id ? String(row.accepted_user_id) : null,
+    createdAt: stamp(row.created_at),
+  };
 }
 
 function refinementFrom(row: Record<string, unknown>): RefinementRecord {

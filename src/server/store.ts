@@ -5,6 +5,7 @@ import type { PlanSelections } from "../domain/plan";
 import type { Profile } from "../domain/profile";
 import type { RefineQuestion } from "../domain/refine";
 import type { TaskDraft } from "../domain/tasks";
+import type { AccountabilitySettings, Enrollment, MapSnapshot, ParentSurvey, ProposedDiff, SelfReport } from "../domain/family";
 import type { Ranks } from "../domain/library";
 
 export interface UserRecord {
@@ -18,6 +19,9 @@ export interface UserRecord {
   displayName: string | null;
   onboarding: Profile | null;
   onboardingDone: boolean;
+  role: "parent" | "child";
+  emailVerifiedAt: string | null;
+  timezone: string;
 }
 
 export interface SessionRecord {
@@ -82,6 +86,28 @@ export interface RefinementRecord {
   answeredAt: string | null;
 }
 
+export interface LinkRecord { id: string; parentId: string; childId: string; kind: "parent" | "guardian"; createdAt: string }
+export interface InviteRecord {
+  id: string; code: string; parentId: string; kind: "child" | "guardian";
+  enrollment: Enrollment | null; email: string | null; expiresAt: string; acceptedUserId: string | null; createdAt: string;
+}
+export interface ChildRecord {
+  childId: string; enrollment: Enrollment; selfReport: SelfReport | null; map: MapSnapshot;
+  notices: { id: string; text: string; at: string }[];
+}
+export interface EditRecord {
+  id: string; childId: string; actorId: string; prompt: string; proposal: ProposedDiff;
+  before: MapSnapshot; after: MapSnapshot | null; status: "proposed" | "applied" | "rejected" | "undone"; createdAt: string;
+}
+export interface TokenRecord {
+  id: string; userId: string; purpose: "verify" | "reset" | "login" | "pause";
+  tokenHash: string; expiresAt: string; usedAt: string | null; createdAt: string;
+}
+export interface MailRecord {
+  id: string; userId: string; kind: string; to: string; subject: string; body: string;
+  status: "dry_run" | "sent" | "failed"; createdAt: string;
+}
+
 interface Doc {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -92,6 +118,14 @@ interface Doc {
   completions: CompletionRecord[];
   qa: QaRecord[];
   refinements: RefinementRecord[];
+  links: LinkRecord[];
+  invites: InviteRecord[];
+  children: ChildRecord[];
+  surveys: ParentSurvey[];
+  edits: EditRecord[];
+  tokens: TokenRecord[];
+  mail: MailRecord[];
+  accountability: AccountabilitySettings[];
 }
 
 export class StoreUnavailableError extends Error {}
@@ -100,7 +134,7 @@ export interface Store {
   findUserByLogin(login: string): Promise<UserRecord | null>;
   findUserById(id: string): Promise<UserRecord | null>;
   createUser(user: UserRecord): Promise<"ok" | "taken">;
-  updateUser(id: string, patch: Partial<Pick<UserRecord, "displayName" | "onboarding" | "onboardingDone">>): Promise<void>;
+  updateUser(id: string, patch: Partial<Pick<UserRecord, "displayName" | "onboarding" | "onboardingDone" | "emailVerifiedAt" | "timezone">>): Promise<void>;
   createSession(session: SessionRecord): Promise<void>;
   findSession(tokenHash: string): Promise<SessionRecord | null>;
   deleteSession(tokenHash: string): Promise<void>;
@@ -122,10 +156,46 @@ export interface Store {
   createRefinement(row: RefinementRecord): Promise<void>;
   answerRefinement(id: string, userId: string, answers: unknown, at: string): Promise<void>;
   failRefinement(id: string, userId: string, reason: string): Promise<void>;
+  linksForParent(parentId: string): Promise<LinkRecord[]>;
+  linksForChild(childId: string): Promise<LinkRecord[]>;
+  addLink(row: LinkRecord): Promise<void>;
+  createInvite(row: InviteRecord): Promise<void>;
+  findInvite(code: string): Promise<InviteRecord | null>;
+  markInviteAccepted(id: string, userId: string): Promise<void>;
+  getChildRecord(childId: string): Promise<ChildRecord | null>;
+  saveChildRecord(row: ChildRecord): Promise<void>;
+  addSurvey(row: ParentSurvey): Promise<void>;
+  surveysForChild(childId: string): Promise<ParentSurvey[]>;
+  addEdit(row: EditRecord): Promise<void>;
+  listEdits(childId: string): Promise<EditRecord[]>;
+  saveEdit(row: EditRecord): Promise<void>;
+  createToken(row: TokenRecord): Promise<void>;
+  findToken(hash: string): Promise<TokenRecord | null>;
+  useToken(id: string, at: string): Promise<void>;
+  addMail(row: MailRecord): Promise<void>;
+  getAccountability(childId: string): Promise<AccountabilitySettings | null>;
+  saveAccountability(row: AccountabilitySettings): Promise<void>;
+  listAccountability(): Promise<AccountabilitySettings[]>;
+  insertTask(row: TaskRecord): Promise<void>;
+  deactivateTask(id: string, userId: string): Promise<void>;
+  updatePassword(id: string, passwordHash: string, emailVerifiedAt: string | null): Promise<void>;
 }
 
 function emptyDoc(): Doc {
-  return { users: [], sessions: [], blueprints: [], adjustments: [], plans: [], tasks: [], completions: [], qa: [], refinements: [] };
+  return {
+    users: [], sessions: [], blueprints: [], adjustments: [], plans: [], tasks: [], completions: [], qa: [], refinements: [],
+    links: [], invites: [], children: [], surveys: [], edits: [], tokens: [], mail: [], accountability: [],
+  };
+}
+
+export function normalizeUser(user: UserRecord): UserRecord {
+  const loose = user as UserRecord & { role?: UserRecord["role"]; emailVerifiedAt?: string | null; timezone?: string };
+  return {
+    ...user,
+    role: loose.role ?? (user.ageAtSignup >= 18 ? "parent" : "child"),
+    emailVerifiedAt: loose.emailVerifiedAt ?? null,
+    timezone: loose.timezone || "America/Chicago",
+  };
 }
 
 function clone<T>(value: T): T {
@@ -148,10 +218,16 @@ class DocStore implements Store {
 
   findUserByLogin(login: string): Promise<UserRecord | null> {
     const key = login.trim().toLowerCase();
-    return this.tx(() => clone(this.data.users.find((user) => user.username === key || user.email === key) ?? null));
+    return this.tx(() => {
+      const found = this.data.users.find((user) => user.username === key || user.email === key);
+      return found ? clone(normalizeUser(found)) : null;
+    });
   }
   findUserById(id: string): Promise<UserRecord | null> {
-    return this.tx(() => clone(this.data.users.find((user) => user.id === id) ?? null));
+    return this.tx(() => {
+      const found = this.data.users.find((user) => user.id === id);
+      return found ? clone(normalizeUser(found)) : null;
+    });
   }
   createUser(user: UserRecord): Promise<"ok" | "taken"> {
     return this.tx(() => {
@@ -162,13 +238,15 @@ class DocStore implements Store {
       return "ok";
     });
   }
-  updateUser(id: string, patch: Partial<Pick<UserRecord, "displayName" | "onboarding" | "onboardingDone">>): Promise<void> {
+  updateUser(id: string, patch: Partial<Pick<UserRecord, "displayName" | "onboarding" | "onboardingDone" | "emailVerifiedAt" | "timezone">>): Promise<void> {
     return this.tx(() => {
       const user = this.data.users.find((row) => row.id === id);
       if (!user) return;
       if (patch.displayName !== undefined) user.displayName = patch.displayName;
       if (patch.onboarding !== undefined) user.onboarding = clone(patch.onboarding);
       if (patch.onboardingDone !== undefined) user.onboardingDone = patch.onboardingDone;
+      if (patch.emailVerifiedAt !== undefined) user.emailVerifiedAt = patch.emailVerifiedAt;
+      if (patch.timezone !== undefined) user.timezone = patch.timezone;
     });
   }
   createSession(session: SessionRecord): Promise<void> {
@@ -304,6 +382,103 @@ class DocStore implements Store {
       if (!row) return;
       row.status = "failed";
       row.failure = reason.slice(0, 300);
+    });
+  }
+  linksForParent(parentId: string): Promise<LinkRecord[]> {
+    return this.tx(() => clone(this.data.links.filter((row) => row.parentId === parentId)));
+  }
+  linksForChild(childId: string): Promise<LinkRecord[]> {
+    return this.tx(() => clone(this.data.links.filter((row) => row.childId === childId)));
+  }
+  addLink(row: LinkRecord): Promise<void> {
+    return this.tx(() => {
+      if (this.data.links.some((item) => item.parentId === row.parentId && item.childId === row.childId)) return;
+      this.data.links.push(clone(row));
+    });
+  }
+  createInvite(row: InviteRecord): Promise<void> {
+    return this.tx(() => { this.data.invites.push(clone(row)); });
+  }
+  findInvite(code: string): Promise<InviteRecord | null> {
+    return this.tx(() => clone(this.data.invites.find((row) => row.code === code) ?? null));
+  }
+  markInviteAccepted(id: string, userId: string): Promise<void> {
+    return this.tx(() => {
+      const row = this.data.invites.find((item) => item.id === id);
+      if (row) row.acceptedUserId = userId;
+    });
+  }
+  getChildRecord(childId: string): Promise<ChildRecord | null> {
+    return this.tx(() => clone(this.data.children.find((row) => row.childId === childId) ?? null));
+  }
+  saveChildRecord(row: ChildRecord): Promise<void> {
+    return this.tx(() => {
+      const index = this.data.children.findIndex((item) => item.childId === row.childId);
+      if (index >= 0) this.data.children[index] = clone(row);
+      else this.data.children.push(clone(row));
+    });
+  }
+  addSurvey(row: ParentSurvey): Promise<void> {
+    return this.tx(() => { this.data.surveys.push(clone(row)); });
+  }
+  surveysForChild(childId: string): Promise<ParentSurvey[]> {
+    return this.tx(() => clone(this.data.surveys.filter((row) => row.childId === childId)));
+  }
+  addEdit(row: EditRecord): Promise<void> {
+    return this.tx(() => { this.data.edits.push(clone(row)); });
+  }
+  listEdits(childId: string): Promise<EditRecord[]> {
+    return this.tx(() => clone(this.data.edits.filter((row) => row.childId === childId)));
+  }
+  saveEdit(row: EditRecord): Promise<void> {
+    return this.tx(() => {
+      const index = this.data.edits.findIndex((item) => item.id === row.id);
+      if (index >= 0) this.data.edits[index] = clone(row);
+    });
+  }
+  createToken(row: TokenRecord): Promise<void> {
+    return this.tx(() => { this.data.tokens.push(clone(row)); });
+  }
+  findToken(hash: string): Promise<TokenRecord | null> {
+    return this.tx(() => clone(this.data.tokens.find((row) => row.tokenHash === hash && !row.usedAt && row.expiresAt > new Date().toISOString()) ?? null));
+  }
+  useToken(id: string, at: string): Promise<void> {
+    return this.tx(() => {
+      const row = this.data.tokens.find((item) => item.id === id);
+      if (row) row.usedAt = at;
+    });
+  }
+  addMail(row: MailRecord): Promise<void> {
+    return this.tx(() => { this.data.mail.push(clone(row)); });
+  }
+  getAccountability(childId: string): Promise<AccountabilitySettings | null> {
+    return this.tx(() => clone(this.data.accountability.find((row) => row.childId === childId) ?? null));
+  }
+  saveAccountability(row: AccountabilitySettings): Promise<void> {
+    return this.tx(() => {
+      const index = this.data.accountability.findIndex((item) => item.childId === row.childId);
+      if (index >= 0) this.data.accountability[index] = clone(row);
+      else this.data.accountability.push(clone(row));
+    });
+  }
+  listAccountability(): Promise<AccountabilitySettings[]> {
+    return this.tx(() => clone(this.data.accountability));
+  }
+  insertTask(row: TaskRecord): Promise<void> {
+    return this.tx(() => { this.data.tasks.push(clone(row)); });
+  }
+  deactivateTask(id: string, userId: string): Promise<void> {
+    return this.tx(() => {
+      const task = this.data.tasks.find((item) => item.id === id && item.userId === userId);
+      if (task) task.active = false;
+    });
+  }
+  updatePassword(id: string, passwordHash: string, emailVerifiedAt: string | null): Promise<void> {
+    return this.tx(() => {
+      const user = this.data.users.find((item) => item.id === id);
+      if (!user) return;
+      user.passwordHash = passwordHash;
+      if (emailVerifiedAt) user.emailVerifiedAt = emailVerifiedAt;
     });
   }
 }

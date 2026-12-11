@@ -5,13 +5,27 @@ import { periodKeyFor, summarize } from "../src/domain/tasks";
 
 async function account(): Promise<{ store: ReturnType<typeof createMemoryStore>; cookie: string }> {
   const store = createMemoryStore();
-  const response = await handle(new Request("http://localhost/api/auth/signup", {
+  const parent = await handle(new Request("http://localhost/api/auth/signup", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username: "tracker", password: "longpassword", age: 16 }),
+    body: JSON.stringify({ username: "trackerparent", email: "dad-tracker@example.com", password: "longpassword", age: 40 }),
   }), store);
-  const cookie = (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
-  return { store, cookie };
+  const parentCookie = (parent.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  const invite = await handle(new Request("http://localhost/api/children/invites", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: parentCookie },
+    body: JSON.stringify({
+      firstName: "Sam", age: 16, gender: "young-man", schoolStage: "high", schoolType: "public",
+      region: "Texas", timezone: "America/Chicago", email: "sam-tracker@example.com",
+    }),
+  }), store);
+  const { code } = await invite.json() as { code: string };
+  const accepted = await handle(new Request(`http://localhost/api/invites/${code}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "tracker", password: "longpassword" }),
+  }), store);
+  return { store, cookie: (accepted.headers.get("set-cookie") ?? "").split(";")[0] ?? "" };
 }
 
 function authed(path: string, cookie: string, method: string, body?: unknown, today = "2027-01-04"): Request {

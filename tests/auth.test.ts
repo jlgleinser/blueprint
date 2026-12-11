@@ -45,12 +45,24 @@ describe("auth", () => {
     expect(await store.findUserByLogin("younger")).toBeNull();
   });
 
-  it("creates a session for a 13-year-old and rejects a bad password", async () => {
+  it("refuses a direct signup under 18 and stores nothing", async () => {
     const store = createMemoryStore();
     const created = await handle(post("/api/auth/signup", {
       email: "Sam@Example.com",
       password: "longpassword",
       age: 13,
+    }), store);
+    expect(created.status).toBe(403);
+    expect(((await created.json()) as { code?: string }).code).toBe("needs_parent");
+    expect(await store.findUserByLogin("sam@example.com")).toBeNull();
+  });
+
+  it("creates a parent session at 18 or older and rejects a bad password", async () => {
+    const store = createMemoryStore();
+    const created = await handle(post("/api/auth/signup", {
+      email: "Sam@Example.com",
+      password: "longpassword",
+      age: 40,
     }), store);
     expect(created.status).toBe(201);
     const cookie = created.headers.get("set-cookie") ?? "";
@@ -58,7 +70,8 @@ describe("auth", () => {
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie.toLowerCase()).not.toContain("secure");
     const user = await store.findUserByLogin("sam@example.com");
-    expect(user?.ageAtSignup).toBe(13);
+    expect(user?.role).toBe("parent");
+    expect(user?.ageAtSignup).toBe(40);
     expect(user?.birthdate).toBeNull();
     const bad = await handle(post("/api/auth/login", { login: "sam@example.com", password: "nope-nope" }), store);
     expect(bad.status).toBe(401);

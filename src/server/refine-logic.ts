@@ -42,6 +42,7 @@ export function buildContext(input: {
   analysis: Analysis;
   progress: Dashboard;
   history: { prompt: string; answer: string }[];
+  guidance?: string | null;
 }): string {
   const profile = input.profile;
   const payload = {
@@ -69,6 +70,7 @@ export function buildContext(input: {
       weekTotal: input.progress.routinesWeek.total,
     },
     pastQuestions: input.history.slice(-20),
+    parentGuidance: input.guidance ?? null,
   };
   return JSON.stringify(payload).slice(0, 12000);
 }
