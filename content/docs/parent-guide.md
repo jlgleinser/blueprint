@@ -8,6 +8,8 @@ order: 1
 
 You do. An account is for a parent or guardian who is 18 or older. Your child does not create the first account. You invite him. He must be 13 or older. If a signup is under 13, nothing is saved.
 
+Sign up asks for your name, email, password, and date of birth. The birthday is how the site checks that you are 18 or older, and it is not asked again. Log in is email and password only. Forgot password is on that same page. Your son logs in with the email you enrolled, not with a birthday.
+
 You can invite more than one child. You can also invite a second parent or guardian. They get their own login. They only see the children linked to them.
 
 Accounts made before parent invites still work. If that person was 18 or older at signup, the account is treated as a parent. If they were 13 to 17, they stay a child account and can be linked later when you invite that same email.

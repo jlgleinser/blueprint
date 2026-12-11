@@ -14,19 +14,24 @@ import type { PlanSelections } from "./domain/plan";
 import { voiceFor } from "./domain/profile";
 import type { AppState } from "./types";
 import { DocsPage } from "./pages/DocsPage";
+import { HomePage } from "./pages/HomePage";
 import { InvitePage } from "./pages/InvitePage";
 import { MapPage } from "./pages/MapPage";
 import { ParentPortal } from "./pages/ParentPortal";
 import "./styles.css";
 
-function usePath(): string {
+function usePath(): [string, (next: string) => void] {
   const [path, setPath] = useState(window.location.pathname);
   useEffect(() => {
     const onPop = () => setPath(window.location.pathname);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-  return path;
+  const go = useCallback((next: string) => {
+    window.history.replaceState({}, "", next);
+    setPath((current) => (current === next ? current : next));
+  }, []);
+  return [path, go];
 }
 
 type Phase = "loading" | "auth" | "onboarding" | "refine" | "app";
@@ -44,7 +49,7 @@ function formatAnswer(answer: unknown): string {
 }
 
 export function App() {
-  const path = usePath();
+  const [path, go] = usePath();
   const [state, setState] = useState<AppState | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
   const [tab, setTab] = useState<"dash" | "build" | "account">("build");
@@ -65,6 +70,10 @@ export function App() {
       setTab(prefer ?? (next.plan ? "dash" : "build"));
     }
   }, []);
+
+  useEffect(() => {
+    if (phase !== "loading" && phase !== "auth" && (path === "/login" || path === "/signup")) go("/");
+  }, [phase, path, go]);
 
   const refresh = useCallback(async () => {
     try {
@@ -111,6 +120,13 @@ export function App() {
     await api("/api/auth/logout", { method: "POST", body: "{}" });
     setState(null);
     setPhase("auth");
+    go("/");
+  }
+
+  async function enterApp() {
+    setPhase("loading");
+    go("/");
+    await refresh();
   }
 
   if (path.startsWith("/docs")) {
@@ -133,8 +149,14 @@ export function App() {
   if (path.startsWith("/verify")) return <TokenForm title="Confirm your email" path="/api/auth/verify" fields={["token"]} />;
   if (path.startsWith("/pause")) return <TokenForm title="Pause reminders" path="/api/auth/pause" fields={["token"]} />;
 
-  if (phase === "loading") return <div className="app"><p>Loading your blueprint…</p></div>;
-  if (phase === "auth") return <AuthScreen onDone={refresh} />;
+  if (phase === "loading") {
+    return <div className="app"><p className="muted">{path === "/" || path === "/login" || path === "/signup" ? "Loading…" : "Loading your blueprint…"}</p></div>;
+  }
+  if (phase === "auth") {
+    if (path === "/login") return <AuthScreen mode="login" onDone={enterApp} />;
+    if (path === "/signup") return <AuthScreen mode="signup" onDone={enterApp} />;
+    return <HomePage />;
+  }
   if (!state) return <div className="app"><p className="error">{error || "Something went wrong."}</p></div>;
   if (phase === "onboarding") return <Onboarding username={state.user.username} onDone={(next) => apply(next, "build")} />;
   if (phase === "refine") {

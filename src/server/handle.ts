@@ -233,8 +233,8 @@ async function route(req: Request, store: Store, path: string): Promise<Response
 
   if (req.method === "POST" && path === "/api/auth/login") {
     const body = await readBody(req);
-    const result = await login(store, body.login, body.password);
-    if (!result.ok) return json({ error: result.error }, result.status);
+    const result = await login(store, body);
+    if (!result.ok) return json({ error: result.error, code: result.code }, result.status);
     const headers = new Headers();
     headers.append("set-cookie", cookie(result.token, req, SESSION_MAX_AGE));
     return json({ ok: true, needsOnboarding: !result.user.onboardingDone, needsRefinement: result.user.onboardingDone }, 200, headers);

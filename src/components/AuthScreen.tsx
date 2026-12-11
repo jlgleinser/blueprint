@@ -1,41 +1,49 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, api } from "../api";
+import { SiteNav } from "../pages/SiteNav";
 import { Button, Field } from "./ui";
 
-export function AuthScreen(props: { onDone: () => Promise<void> }) {
-  const [mode, setMode] = useState<"login" | "signup">("signup");
-  const [username, setUsername] = useState("");
+export function AuthScreen(props: { mode: "login" | "signup"; onDone: () => Promise<void> }) {
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [ageMode, setAgeMode] = useState<"birthdate" | "age">("birthdate");
   const [birthdate, setBirthdate] = useState("");
-  const [age, setAge] = useState("");
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [forgot, setForgot] = useState(false);
   const [busy, setBusy] = useState(false);
+  const signup = props.mode === "signup";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setNote("");
     try {
-      if (mode === "signup") {
+      if (signup) {
         await api("/api/auth/signup", {
           method: "POST",
           body: JSON.stringify({
-            username: username.trim() || undefined,
-            email: email.trim() || undefined,
+            name: name.trim(),
+            email: email.trim(),
             password,
-            birthdate: ageMode === "birthdate" ? birthdate : undefined,
-            age: ageMode === "age" ? Number(age) : undefined,
+            birthdate,
           }),
         });
+        await props.onDone();
+      } else if (forgot) {
+        const result = await api<{ message?: string }>("/api/auth/forgot", {
+          method: "POST",
+          body: JSON.stringify({ email: email.trim() }),
+        });
+        setNote(result.message || "If that email is on an account, a reset link is on its way.");
       } else {
         await api("/api/auth/login", {
           method: "POST",
-          body: JSON.stringify({ login: username.trim() || email.trim(), password }),
+          body: JSON.stringify({ login: email.trim(), password }),
         });
+        await props.onDone();
       }
-      await props.onDone();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong.");
     } finally {
@@ -45,50 +53,67 @@ export function AuthScreen(props: { onDone: () => Promise<void> }) {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <h1 className="brand"><span>Character builder</span>Blueprint For a Man</h1>
-      </header>
-      <div className="layout">
-        <section className="panel grow">
-          <p className="kicker">{mode === "signup" ? "Create your profile" : "Welcome back"}</p>
-          <h2>A parent starts the account</h2>
-          <p>You need to be 18 or older. Then you invite your son, who must be 13 or older and chooses his own password. The life map is public at <a href="/map">/map</a>, and the explanation is in <a href="/docs/index">Docs</a>.</p>
-          <div className="segmented" style={{ margin: "12px 0" }}>
-            <button type="button" className={mode === "signup" ? "on" : ""} onClick={() => setMode("signup")}>Sign up</button>
-            <button type="button" className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>Log in</button>
-          </div>
-          <form className="stack" onSubmit={submit}>
-            <Field label="Username">
-              <input value={username} autoComplete="username" onChange={(event) => setUsername(event.target.value)} placeholder="letters, numbers, underscores" />
+      <SiteNav />
+      <section className="panel auth-card">
+        <p className="kicker">{signup ? "Create a parent account" : forgot ? "Reset a password" : "Welcome back"}</p>
+        <h2>{signup ? "Sign up" : forgot ? "Forgot password" : "Log in"}</h2>
+        {signup ? (
+          <p>This account is for a parent or guardian who is 18 or older. Your son joins later, from the invite you send, and he must be 13 or older.</p>
+        ) : forgot ? (
+          <p>Enter the email on the account. If it matches, a reset link is on its way.</p>
+        ) : (
+          <p>Email and password. A birthday is only asked when a parent signs up. A son who already accepted an invite logs in with the email on that invite.</p>
+        )}
+        <form className="stack" onSubmit={submit}>
+          {signup ? (
+            <Field label="Your name">
+              <input value={name} autoComplete="name" required maxLength={80} onChange={(event) => setName(event.target.value)} />
             </Field>
-            <Field label={mode === "signup" ? "Or email" : "Or email, if that is how you signed up"}>
-              <input value={email} autoComplete="email" inputMode="email" onChange={(event) => setEmail(event.target.value)} />
-            </Field>
+          ) : null}
+          <Field label="Email">
+            <input type="email" value={email} autoComplete="email" inputMode="email" required onChange={(event) => setEmail(event.target.value)} />
+          </Field>
+          {signup || !forgot ? (
             <Field label="Password">
-              <input type="password" value={password} autoComplete={mode === "signup" ? "new-password" : "current-password"} onChange={(event) => setPassword(event.target.value)} />
+              <input
+                type="password"
+                value={password}
+                autoComplete={signup ? "new-password" : "current-password"}
+                required
+                minLength={signup ? 8 : undefined}
+                onChange={(event) => setPassword(event.target.value)}
+              />
             </Field>
-            {mode === "signup" ? (
-              <>
-                <div className="segmented">
-                  <button type="button" className={ageMode === "birthdate" ? "on" : ""} onClick={() => setAgeMode("birthdate")}>Date of birth</button>
-                  <button type="button" className={ageMode === "age" ? "on" : ""} onClick={() => setAgeMode("age")}>Age instead</button>
-                </div>
-                {ageMode === "birthdate" ? (
-                  <Field label="Date of birth">
-                    <input type="date" required value={birthdate} onChange={(event) => setBirthdate(event.target.value)} />
-                  </Field>
-                ) : (
-                  <Field label="Age">
-                    <input inputMode="numeric" required value={age} onChange={(event) => setAge(event.target.value.replace(/[^\d]/g, "").slice(0, 3))} />
-                  </Field>
-                )}
-              </>
-            ) : null}
-            {error ? <p className="error" role="alert">{error}</p> : null}
-            <Button variant="primary" type="submit" disabled={busy}>{busy ? "Working…" : mode === "signup" ? "Create my profile" : "Log in"}</Button>
-          </form>
-        </section>
-      </div>
+          ) : null}
+          {signup ? (
+            <Field label="Date of birth">
+              <input type="date" required value={birthdate} autoComplete="bday" onChange={(event) => setBirthdate(event.target.value)} />
+              <span className="faint">Only for sign up, so we can confirm you are 18 or older. Log in will not ask for this.</span>
+            </Field>
+          ) : null}
+          {error ? <p className="error" role="alert">{error}</p> : null}
+          {note ? <p className="good" role="status">{note}</p> : null}
+          <Button variant="primary" type="submit" disabled={busy}>
+            {busy ? "Working…" : signup ? "Create my account" : forgot ? "Send reset link" : "Log in"}
+          </Button>
+        </form>
+        {signup ? (
+          <p>Already have an account? <a href="/login">Log in</a></p>
+        ) : (
+          <p>
+            {forgot ? (
+              <button type="button" className="btn ghost" onClick={() => { setForgot(false); setError(""); setNote(""); }}>Back to log in</button>
+            ) : (
+              <button type="button" className="btn ghost" onClick={() => { setForgot(true); setError(""); setNote(""); }}>Forgot password?</button>
+            )}
+          </p>
+        )}
+        {signup ? (
+          <p className="faint">If you are the son, do not sign up here. Open the invite link your parent sent you.</p>
+        ) : (
+          <p className="muted">New parent? <a href="/signup">Sign up</a></p>
+        )}
+      </section>
     </div>
   );
 }

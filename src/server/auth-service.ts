@@ -23,9 +23,13 @@ export interface SignupBody {
   username?: unknown;
   email?: unknown;
   password?: unknown;
+  name?: unknown;
+  displayName?: unknown;
   birthdate?: unknown;
   age?: unknown;
 }
+
+const BIRTHDAY_FIELDS = ["birthdate", "birthday", "age", "dateOfBirth", "date_of_birth"] as const;
 
 export interface AuthOk {
   ok: true;
@@ -42,6 +46,12 @@ export interface AuthNo {
 
 function cleanLogin(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().toLowerCase().slice(0, max) : "";
+}
+
+function cleanName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const name = value.trim().replace(/\s+/g, " ").slice(0, 80);
+  return name || null;
 }
 
 export async function signup(store: Store, body: SignupBody, now = new Date()): Promise<AuthOk | AuthNo> {
@@ -61,6 +71,7 @@ export async function signup(store: Store, body: SignupBody, now = new Date()): 
   const username = cleanLogin(body.username, 24);
   const email = cleanLogin(body.email, 200);
   const password = typeof body.password === "string" ? body.password : "";
+  const displayName = cleanName(body.name ?? body.displayName);
   if (!username && !email) return { ok: false, status: 400, error: "Add a username or an email." };
   if (username && !/^[a-z0-9_]{3,24}$/.test(username)) {
     return { ok: false, status: 400, error: "Usernames are 3 to 24 characters: letters, numbers, and underscores." };
@@ -78,7 +89,7 @@ export async function signup(store: Store, body: SignupBody, now = new Date()): 
     birthdate: age.birthdate,
     ageAtSignup: age.age ?? 13,
     createdAt: now.toISOString(),
-    displayName: null,
+    displayName,
     onboarding: null,
     onboardingDone: true,
     role: "parent",
@@ -112,13 +123,21 @@ export async function startSession(store: Store, user: UserRecord, now = new Dat
   return token;
 }
 
-export async function login(store: Store, loginName: unknown, password: unknown, now = new Date()): Promise<AuthOk | AuthNo> {
-  const name = cleanLogin(loginName, 200);
-  const pass = typeof password === "string" ? password : "";
+export async function login(store: Store, body: Record<string, unknown>, now = new Date()): Promise<AuthOk | AuthNo> {
+  if (BIRTHDAY_FIELDS.some((key) => Object.prototype.hasOwnProperty.call(body, key))) {
+    return {
+      ok: false,
+      status: 400,
+      code: "no_birthday",
+      error: "Log in with your email and password. A birthday is only collected when you sign up.",
+    };
+  }
+  const name = cleanLogin(body.login ?? body.email, 200);
+  const pass = typeof body.password === "string" ? body.password : "";
   const user = name ? await store.findUserByLogin(name) : null;
   const hash = user?.passwordHash ?? await dummy();
   const match = await verifyPassword(pass, hash);
-  if (!user || !match) return { ok: false, status: 401, error: "Username or password is incorrect." };
+  if (!user || !match) return { ok: false, status: 401, error: "Email or password is incorrect." };
   const token = await startSession(store, user, now);
   return { ok: true, token, user };
 }
