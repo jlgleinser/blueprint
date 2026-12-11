@@ -1,11 +1,13 @@
 import { analyze } from "../domain/analyze";
 import {
-  applyOps, draftParentEdit, emptyMap, enrollmentPublic, guidanceSummary, isTimezone, parentPromptBlock,
+  applyOps, childMapId, draftParentEdit, emptyMap, enrollmentPublic, guidanceSummary, isTimezone, lifeMapForChild, parentPromptBlock,
   parseEnrollment, parseSurvey, privateParentText, profileDiffs, questionsEchoPrivate, sanitizeDiff,
   suggestedDecisions, validSendTime, type Enrollment, type MapSnapshot, type ProposedDiff, type SelfReport,
 } from "../domain/family";
 import { isCrisisText, isUnsafeText } from "../domain/refine";
-import { CATS, DECS, STAGES, categoryName, decisionById, stageForAge } from "../domain/lifemap";
+import { isFemaleGender } from "../domain/gender";
+import { STAGES, categoryName, stageForAge } from "../domain/lifemap";
+import { getLifeMap, isMapId } from "../domain/maps";
 import { hashToken } from "./auth-service";
 import { createAiClient, extractJson, type AiClient } from "./ai";
 import { appUrl, issueToken, sendEmail } from "./email";
@@ -36,12 +38,14 @@ export async function createChildInvite(store: Store, parent: UserRecord, body: 
     createdAt: now.toISOString(),
   });
   const link = `${appUrl()}/invite/${code}`;
+  const girl = isFemaleGender(parsed.enrollment.gender);
+  const product = girl ? "Blueprint" : "Blueprint For a Man";
   await sendEmail(store, {
     userId: parent.id,
     to: parsed.enrollment.email,
     kind: "invite",
-    subject: `${parent.displayName || "Your parent"} invited you to Blueprint For a Man`,
-    text: `Hi ${parsed.enrollment.firstName},\n\nYour parent set up Blueprint For a Man for you. Open this link, choose a username and password, and confirm the details they entered:\n${link}\n\nThe link expires in 14 days.`,
+    subject: `${parent.displayName || "Your parent"} invited you to ${product}`,
+    text: `Hi ${parsed.enrollment.firstName},\n\nYour parent set up ${product} for you. Open this link, choose a username and password, and confirm the details they entered:\n${link}\n\nThe link expires in 14 days.`,
   });
   return { ok: true as const, code, link };
 }
@@ -83,7 +87,7 @@ export async function acceptChildInvite(store: Store, code: string, username: st
     userId: user.id,
     to: enrollment.email,
     kind: "verify",
-    subject: "Confirm your email for Blueprint For a Man",
+    subject: `Confirm your email for ${isFemaleGender(enrollment.gender) ? "Blueprint" : "Blueprint For a Man"}`,
     text: `Confirm this address so reminders can reach you:\n${appUrl()}/verify?token=${token}`,
   });
   return { ok: true as const, user };
@@ -122,15 +126,27 @@ export async function saveParentSurvey(store: Store, parent: UserRecord, childId
   if (!parsed) return { ok: false as const, status: 400, error: "Rank at least four priorities and mark how urgent this feels, from 1 to 5." };
   const row = { ...parsed, id: crypto.randomUUID(), parentId: parent.id, childId, createdAt: new Date().toISOString() };
   await store.addSurvey(row);
-  return { ok: true as const, summary: guidanceSummary(row) };
+  const record = await store.getChildRecord(childId);
+  const girl = lifeMapForChild(record?.enrollment ?? null, record?.selfReport ?? null, record?.map ?? null).id === "young-women";
+  return { ok: true as const, summary: guidanceSummary(row, girl) };
+}
+
+export async function setMapChoice(store: Store, parent: UserRecord, childId: string, choice: unknown) {
+  if (!(await linked(store, parent.id, childId))) return { ok: false as const, status: 403, error: "That child is not linked to you." };
+  if (choice !== null && !isMapId(choice)) return { ok: false as const, status: 400, error: "Choose the young men's map or the young women's map." };
+  const record = await ensureChild(store, childId);
+  record.map = { ...record.map, mapChoice: choice };
+  await store.saveChildRecord(record);
+  const mapId = childMapId(record.enrollment, record.selfReport, record.map);
+  return { ok: true as const, mapId, mapChoice: record.map.mapChoice ?? null, label: getLifeMap(mapId).label };
 }
 
 const FALLBACK_NOTICE = "The smart editor was unavailable, so this used a simpler reading of your request. Preview it before you confirm.";
 
-function catalogForPrompt(): { categories: { id: string; name: string }[]; decisions: { id: string; title: string; categoryId: string }[] } {
+function catalogForPrompt(map: ReturnType<typeof getLifeMap>): { categories: { id: string; name: string }[]; decisions: { id: string; title: string; categoryId: string }[] } {
   return {
-    categories: CATS.map((cat) => ({ id: cat.id, name: cat.name })),
-    decisions: DECS.map((item) => ({ id: item.id, title: item.title, categoryId: item.cat })),
+    categories: map.categories.map((cat) => ({ id: cat.id, name: cat.name })),
+    decisions: map.decisions.map((item) => ({ id: item.id, title: item.title, categoryId: item.cat })),
   };
 }
 
@@ -146,36 +162,44 @@ export async function proposeEdit(store: Store, parent: UserRecord, childId: str
   const record = await store.getChildRecord(childId);
   const before = record?.map ?? emptyMap();
   const child = await store.findUserById(childId);
+  const life = lifeMapForChild(record?.enrollment ?? null, record?.selfReport ?? null, before);
   const surveys = await store.surveysForChild(childId);
   const latest = surveys[surveys.length - 1] ?? null;
   const age = child ? child.ageAtSignup : record?.enrollment.age ?? 13;
   const stage = stageForAge(age);
+  const girl = life.id === "young-women";
+  const knownGoals = new Set(before.extraGoals.filter((goal) => goal.active).map((goal) => goal.id));
   let proposal: ProposedDiff | null = null;
   let fallback = false;
   try {
     const raw = await ai.complete(
-      `You edit one child's life map for Blueprint For a Man. The boy is a teenager. Stay age-appropriate. No sexual content, substances how-tos, or anything illegal. Do not quote the parent's private notes back. Return only JSON: {"summary":"one sentence a teen can see","ops":[{"op":"add_goal","title":"...","decisionId":"h1"}]}. Ops may be add_goal, remove_goal (goalId of a parent-added goal), hide_category (categoryId, optional untilStage 0-5), show_category, focus_decision, unfocus_decision. Use only ids from the catalog. At most 8 ops. One request may need several ops.`,
+      girl
+        ? `You edit one child's life map. She is a teenage girl on the Life Map for Young Women. Do not call her a man or use brotherhood. Stay age-appropriate. No sexual content, substances how-tos, or anything illegal. Do not quote the parent's private notes back. Return only JSON: {"summary":"one sentence a teen can see","ops":[{"op":"add_goal","title":"...","decisionId":"h1w"}]}. Ops may be add_goal, remove_goal (goalId of a parent-added goal), hide_category (categoryId, optional untilStage 0-5), show_category, focus_decision, unfocus_decision. Use only ids from this catalog. At most 8 ops.`
+        : `You edit one child's life map for Blueprint For a Man. He is a teenage boy. Stay age-appropriate. No sexual content, substances how-tos, or anything illegal. Do not quote the parent's private notes back. Return only JSON: {"summary":"one sentence a teen can see","ops":[{"op":"add_goal","title":"...","decisionId":"h1"}]}. Ops may be add_goal, remove_goal (goalId of a parent-added goal), hide_category (categoryId, optional untilStage 0-5), show_category, focus_decision, unfocus_decision. Use only ids from the catalog. At most 8 ops. One request may need several ops.`,
       JSON.stringify({
         request: cleaned.slice(0, 800),
         childAge: age,
         stageIndex: stage,
         stageLabel: STAGES[stage],
+        mapId: life.id,
         map: before,
-        catalog: catalogForPrompt(),
-        parentGuidance: guidanceSummary(latest),
+        catalog: catalogForPrompt(life),
+        parentGuidance: guidanceSummary(latest, girl),
       }),
     );
-    proposal = sanitizeDiff(extractJson(raw), actor, new Set(before.extraGoals.filter((goal) => goal.active).map((goal) => goal.id)));
+    proposal = sanitizeDiff(extractJson(raw), actor, knownGoals, life);
     if (!proposal) {
-      return { ok: false as const, status: 400, error: "Nothing in that request matched this child's map. Rephrase it using a goal, a category, or a decision from his map." };
+      return { ok: false as const, status: 400, error: girl
+        ? "Nothing in that request matched this child's map. Rephrase it using a goal, a category, or a decision from her map."
+        : "Nothing in that request matched this child's map. Rephrase it using a goal, a category, or a decision from his map." };
     }
   } catch {
     fallback = true;
-    const drafted = draftParentEdit(cleaned, actor);
+    const drafted = draftParentEdit(cleaned, actor, life);
     if ("error" in drafted) {
       return { ok: false as const, status: 400, error: `The smart editor was unavailable, and that wording didn't match a simple change. ${drafted.error}` };
     }
-    proposal = sanitizeDiff(drafted, actor, new Set(before.extraGoals.filter((goal) => goal.active).map((goal) => goal.id)));
+    proposal = sanitizeDiff(drafted, actor, knownGoals, life);
     if (!proposal) return { ok: false as const, status: 400, error: "The smart editor was unavailable, and that wording didn't match a simple change. Try naming a goal to add or a category to set aside." };
   }
   if (!proposal) return { ok: false as const, status: 400, error: "That change could not be prepared." };
@@ -193,6 +217,7 @@ export async function confirmEdit(store: Store, parent: UserRecord, childId: str
   const edit = edits.find((item) => item.id === editId && item.status === "proposed");
   if (!edit) return { ok: false as const, status: 404, error: "That change is no longer waiting." };
   const record = await ensureChild(store, childId);
+  const life = lifeMapForChild(record.enrollment, record.selfReport, record.map);
   const after = applyOps(record.map, edit.proposal.ops);
   record.map = after;
   record.notices.push({ id: crypto.randomUUID(), text: `${parent.displayName || "Your parent"} updated your plan. ${edit.proposal.summary}`, at: new Date().toISOString() });
@@ -200,10 +225,10 @@ export async function confirmEdit(store: Store, parent: UserRecord, childId: str
   const plan = (await store.getPlan(childId)) ?? await store.savePlan(childId, {});
   const previousIds = new Set((edit.before.extraGoals).map((goal) => goal.id));
   for (const goal of after.extraGoals.filter((item) => item.active && !previousIds.has(item.id))) {
-    const decision = decisionById(goal.decisionId);
+    const decision = life.decisions.find((item) => item.id === goal.decisionId);
     await store.insertTask({
       id: crypto.randomUUID(), userId: childId, planId: plan.id,
-      sourceKey: `parent-goal:${edit.id}:${goal.id}`, kind: "goal", category: decision ? categoryName(decision.cat) : "From your parent",
+      sourceKey: `parent-goal:${edit.id}:${goal.id}`, kind: "goal", category: decision ? categoryName(decision.cat, life.categories) : "From your parent",
       title: goal.title, detail: "Added by your parent.", dueOn: null, quarter: null, month: null, active: true, sortOrder: 1000,
     });
   }
@@ -302,7 +327,9 @@ export async function parentChildPayload(store: Store, parent: UserRecord, child
     diffs: record ? profileDiffs(record.enrollment, record.selfReport) : [],
     survey: latest,
     surveyHistory: surveys,
-    summary: guidanceSummary(latest),
+    summary: guidanceSummary(latest, lifeMapForChild(record?.enrollment ?? null, record?.selfReport ?? null, record?.map ?? null).id === "young-women"),
+    mapId: childMapId(record?.enrollment ?? null, record?.selfReport ?? null, record?.map ?? null),
+    mapChoice: record?.map.mapChoice ?? null,
     privateNote: "Your child never sees the survey or the health notes. They only see goals you confirm.",
     blueprint,
     tasks: tasks.filter((task) => task.active),
@@ -317,13 +344,16 @@ export async function parentChildPayload(store: Store, parent: UserRecord, child
 
 export function childMapView(record: ChildRecord | null, age: number, surveyConcerns: string[]) {
   const survey = surveyConcerns.length ? { concerns: surveyConcerns } : null;
+  const life = lifeMapForChild(record?.enrollment ?? null, record?.selfReport ?? null, record?.map ?? null);
   return {
     notices: record?.notices ?? [],
     hidden: record?.map.hidden ?? [],
     focus: record?.map.focus ?? [],
     extraGoals: (record?.map.extraGoals ?? []).filter((goal) => goal.active),
-    suggested: suggestedDecisions(age, survey ? { ...emptySurvey(), concerns: surveyConcerns } : null, []),
+    suggested: suggestedDecisions(age, survey ? { ...emptySurvey(), concerns: surveyConcerns } : null, [], life),
     confirm: record?.enrollment ? enrollmentPublic(record.enrollment) : null,
+    mapId: life.id,
+    mapLabel: life.label,
   };
 }
 

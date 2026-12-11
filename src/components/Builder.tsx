@@ -4,6 +4,7 @@ import type { Adjustments } from "../domain/analyze";
 import { N, QUESTIONS, ROUTE_LABEL, SECTIONS, S_PLAN, S_REVEAL, nameOf, statOf, topStat } from "../domain/library";
 import type { Ranks } from "../domain/library";
 import type { PlanSelections } from "../domain/plan";
+import { isGirlProfile, presentText } from "../domain/audience";
 import { displayPrompt, voiceFor, type Profile } from "../domain/profile";
 import { PlanEditor } from "./PlanEditor";
 import { Portrait } from "./Portrait";
@@ -26,6 +27,8 @@ export function Builder(props: {
   const prog = progressOf(ranks, position);
   const look = portraitLook(analysis, prog);
   const voice = voiceFor(props.profile, { title: analysis.title, archeLabel: analysis.archeLabel, topCareer: analysis.careers[0]?.career.name });
+  const girl = isGirlProfile(props.profile);
+  const say = (text: string | undefined) => presentText(text ?? "", girl);
   const [careerShow, setCareerShow] = useState(6);
   const isPlan = position > N;
   const isReveal = position === N;
@@ -61,11 +64,11 @@ export function Builder(props: {
         <div className="kicker">{question.kind}</div>
         <h2>{displayPrompt(question, props.profile)}</h2>
         <p className="faint">Tap in order: 1 is most you, 4 is least. Tap a ranked answer to undo, or use the arrows to reorder.</p>
-        <Ranker options={question.options.map((option) => option.text)} order={order} onOrder={(next) => setOrder(question.id, next)} />
+        <Ranker options={question.options.map((option) => say(option.text))} order={order} onOrder={(next) => setOrder(question.id, next)} />
         {first ? (
           <div className="reveal">
             <div className="kicker">What this reveals</div>
-            <p><strong>First: {first.text}.</strong> {first.note}</p>
+            <p><strong>First: {say(first.text)}.</strong> {say(first.note)}</p>
             <p className="faint">{callsFor(first)}</p>
             {last ? <p><strong>Last: {last.text}.</strong> That's what you'd let go of first{lastStat ? `, so ${nameOf(lastStat)} will take extra effort.` : "."}</p> : null}
           </div>
@@ -85,7 +88,7 @@ export function Builder(props: {
   } else {
     content = (
       <div>
-        <div className="kicker">Your Man · {analysis.archeLabel}</div>
+        <div className="kicker">{say("Your Man")} · {analysis.archeLabel}</div>
         <h2>{analysis.title}</h2>
         <p>{voice.reveal}</p>
         <h3>Your priority profile</h3>
@@ -116,7 +119,7 @@ export function Builder(props: {
         {analysis.top5.map((id, index) => (
           <div className="trait" key={id}>
             <strong style={{ color: "var(--gold)" }}>{index + 1}</strong>
-            <div><strong>{nameOf(id)}</strong><div className="faint">{statOf(id)?.why}</div></div>
+            <div><strong>{nameOf(id)}</strong><div className="faint">{say(statOf(id)?.why)}</div></div>
           </div>
         ))}
         <h3>Careers that fit you</h3>
@@ -129,8 +132,8 @@ export function Builder(props: {
             <div>
               <div className="row"><strong className="grow">{item.career.name}</strong><span className="faint">{item.pct}% fit</span></div>
               <Bar dim={index >= 3} pct={item.pct} />
-              <p>{item.why}</p>
-              <p className="faint">{item.career.blurb} Route: {ROUTE_LABEL[item.career.routes[0] ?? "college"]} · {item.career.route}</p>
+              <p>{say(item.why)}</p>
+              <p className="faint">{say(item.career.blurb)} Route: {ROUTE_LABEL[item.career.routes[0] ?? "college"]} · {item.career.route}</p>
             </div>
           </div>
         ))}
@@ -142,15 +145,15 @@ export function Builder(props: {
         <h3>Tensions to watch</h3>
         <div className="split">
           {analysis.tensions.map((item) => (
-            <div key={item.label}><strong>{item.label}</strong><p className="faint">{item.note}</p></div>
+            <div key={item.label}><strong>{say(item.label)}</strong><p className="faint">{say(item.note)}</p></div>
           ))}
         </div>
         <h3>The virtue to grow most</h3>
-        <p><strong>{nameOf(analysis.growV)}.</strong> {statOf(analysis.growV)?.why}</p>
+        <p><strong>{nameOf(analysis.growV)}.</strong> {say(statOf(analysis.growV)?.why)}</p>
         <h3>{voice.quests}</h3>
         <div className="split">
           {analysis.quests.map((id, index) => (
-            <div className="quest" key={id}><div className="kicker">Quest {index + 1} · {nameOf(id)}</div><p>{statOf(id)?.quest}</p></div>
+            <div className="quest" key={id}><div className="kicker">Quest {index + 1} · {nameOf(id)}</div><p>{say(statOf(id)?.quest)}</p></div>
           ))}
         </div>
         <h3>Character shape</h3>
@@ -181,15 +184,15 @@ export function Builder(props: {
       </aside>
       <section className="main-col panel">
         <div className="row">
-          <span className="kicker grow">{SECTIONS[section]}{question ? ` · Question ${position + 1} of ${N}` : ""}</span>
+          <span className="kicker grow">{say(SECTIONS[section])}{question ? ` · Question ${position + 1} of ${N}` : ""}</span>
           {question ? <span className="faint">{complete ? "Ranked" : `${order.length} of ${question.options.length} ranked`}</span> : null}
         </div>
         <div className="section-bars" style={{ marginTop: 10 }}>
           {SECTIONS.map((label, index) => (
-            <button key={label} type="button" aria-label={`Go to ${label}`} className={index <= section ? "on" : ""} disabled={!sectionOpen(index)} onClick={() => props.onChange(ranks, firstOf(index))} />
+            <button key={label} type="button" aria-label={`Go to ${say(label)}`} className={index <= section ? "on" : ""} disabled={!sectionOpen(index)} onClick={() => props.onChange(ranks, firstOf(index))} />
           ))}
         </div>
-        <div className="section-labels">{SECTIONS.map((label) => <span key={label}>{label}</span>)}</div>
+        <div className="section-labels">{SECTIONS.map((label) => <span key={label}>{say(label)}</span>)}</div>
         <div className="q-bars" style={{ margin: "8px 0 18px" }}>
           {QUESTIONS.map((item, index) => <span key={item.id} className={(ranks[item.id] ?? []).length === item.options.length ? "on" : ""} style={index === position ? { background: "#8d867a" } : undefined} />)}
         </div>
@@ -201,7 +204,7 @@ export function Builder(props: {
           {isPlan || isReveal ? (
             <Button onClick={() => { if (window.confirm("Retake the questions? Your saved year plan stays until you replace it.")) props.onChange({}, -1); }}>Retake</Button>
           ) : (
-            <Button variant="primary" disabled={!(position < 0 || complete)} onClick={() => props.onChange(ranks, Math.min(N, position + 1))}>{position < 0 ? "Start" : position === N - 1 ? "See your man" : "Next"}</Button>
+            <Button variant="primary" disabled={!(position < 0 || complete)} onClick={() => props.onChange(ranks, Math.min(N, position + 1))}>{position < 0 ? "Start" : position === N - 1 ? say("See your man") : "Next"}</Button>
           )}
         </div>
       </section>

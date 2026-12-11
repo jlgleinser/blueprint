@@ -4,7 +4,7 @@ section: Guide
 order: 3
 ---
 
-The map uses six stages. A young man's age picks the column that is "now."
+Both maps use six stages. The child's age picks the column that is "now."
 
 - 13–15: habits, friends, school track, first work, sleep, and safety. Most of the root decisions start here.
 - 16–18: credentials, driving, a path after high school, and owning his faith and standards.
