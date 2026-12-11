@@ -29,7 +29,7 @@ Signup takes a username or an email (or both), a password, and either a date of 
 
 Email verification, password reset, and Accountability reminders use the same mail adapter. Resend is the default sender when `RESEND_API_KEY` is set. With no key, messages are logged in `family_mail` and not delivered.
 
-The life map is its own page at `/map`. Logged-out visitors get the public map. A signed-in child sees his plan on it. The explanation, including how to read the map, each category, the parent guide, and privacy, is markdown under `content/docs` and is served at `/docs`.
+The life map is its own page at `/map`. There are two maps, young men and young women, with the same stages. Shared decisions keep their ids. The women's map has its own ids where the content differs. A child is placed from enrollment gender (parent-entered, child-confirmed). Missing or other gender stays on the young men's map until a parent chooses one in the portal. `/map?for=young-women` opens the women's map. Logged-out visitors get the public map and can toggle. A signed-in child sees their plan on their own map. The explanation, including how to read the map, each category, the two maps, the research basis, the parent guide, and privacy, is markdown under `content/docs` and is served at `/docs`.
 
 ## What the AI check-in does
 

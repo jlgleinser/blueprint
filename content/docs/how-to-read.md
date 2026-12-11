@@ -4,7 +4,9 @@ section: Guide
 order: 2
 ---
 
-The map is a set of swimlanes. Each row is one of 14 life categories. Each column is an age stage, from 13–15 through 40+.
+The public map has two versions. Use Young Men or Young Women at the top, or open `/map?for=young-women`. Both use the same stages. A signed-in child starts on the map that matches gender, unless a parent has chosen otherwise.
+
+The map is a set of swimlanes. Each row is one life category. Each column is an age stage, from 13–15 through 40+.
 
 A bar is one decision. If it stretches across two columns, that decision stays open through both stages. A diamond means the stakes are high.
 

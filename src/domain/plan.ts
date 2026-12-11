@@ -4,6 +4,7 @@ import {
   makePlanPdf, nameOf, statOf,
 } from "./library";
 import type { PdfInput, PdfRow, Pillar, PlanGoal } from "./library";
+import { isGirlProfile, pillarLabel, presentText } from "./audience";
 import { profileGoalBoost, type Profile } from "./profile";
 
 export interface PlanSelections {
@@ -125,28 +126,32 @@ export function resolvePlan(analysis: Analysis, selections: PlanSelections, prof
     const chosen = sel.slotCat?.[String(slot)];
     const pillarId: Pillar = isPillar(chosen) ? chosen : fallback;
     const pillar = PILLARS.find((item) => item.id === pillarId) ?? PILLARS[0];
+    const girl = isGirlProfile(profile);
+    const label = pillarLabel(pillar.id, girl);
     const list = pillarGoals(analysis, pillar.id, profile);
     const goalIndex = modN(sel.goalIdx?.[pillar.id] ?? 0, list.length);
-    const goal = list[goalIndex] ?? PLAN_GOALS[0];
+    const rawGoal = list[goalIndex] ?? PLAN_GOALS[0];
+    const goal = girl ? { ...rawGoal, title: presentText(rawGoal.title, true), why: presentText(rawGoal.why, true) } : rawGoal;
+    const say = (lines: string[]) => (girl ? lines.map((line) => presentText(line, true)) : lines);
     const categoryIncluded = !sel.off?.[`cat:${pillar.id}`];
     const goalIncluded = categoryIncluded && !sel.off?.[`goal:${goal.id}`];
     const rowOn = goalIncluded;
     const benchmarks = [0, 1, 2, 3].map((quarter) => lineFor(
-      sel, analysis.extras, `${goal.id}:b${quarter}`, goal.bench[quarter] ?? [], 0, rowOn, QLABEL[quarter],
+      sel, analysis.extras, `${goal.id}:b${quarter}`, say(goal.bench[quarter] ?? []), 0, rowOn, QLABEL[quarter],
     ));
     const months = MONTHS.map((_, month) => lineFor(
-      sel, analysis.extras, `${goal.id}:m${month}`, goal.months[Math.floor(month / 3)] ?? [], month % 3, rowOn, MONTHS[month],
+      sel, analysis.extras, `${goal.id}:m${month}`, say(goal.months[Math.floor(month / 3)] ?? []), month % 3, rowOn, MONTHS[month],
     ));
     const weekly = [0, 1].map((index) => lineFor(
-      sel, analysis.extras, `${goal.id}:w${index}`, goal.weekly, index, rowOn, pillar.label,
+      sel, analysis.extras, `${goal.id}:w${index}`, say(goal.weekly), index, rowOn, label,
     ));
     const dailyCount = goal.pillar === "body" ? 2 : 1;
     const daily = Array.from({ length: dailyCount }, (_, index) => lineFor(
-      sel, analysis.extras, `${goal.id}:d${index}`, goal.daily, index, rowOn, pillar.label,
+      sel, analysis.extras, `${goal.id}:d${index}`, say(goal.daily), index, rowOn, label,
     ));
     return {
       pillarId: pillar.id,
-      pillarLabel: pillar.label,
+      pillarLabel: label,
       slot,
       goal,
       goalIndex,
@@ -185,13 +190,15 @@ export function pdfRows(rows: ResolvedRow[]): PdfRow[] {
   }));
 }
 
-export function planPdfInput(analysis: Analysis, rows: ResolvedRow[], dateLine: string): PdfInput {
+export function planPdfInput(analysis: Analysis, rows: ResolvedRow[], dateLine: string, profile: Profile | null = null): PdfInput {
+  const girl = isGirlProfile(profile);
   const topRoute = analysis.routeOrder[0] ?? "college";
   const nextRoute = analysis.routeOrder[1] ?? "trade";
   return {
     title: analysis.title,
     subtitle: `${analysis.title} · ${analysis.archeLabel}`,
-    traits: analysis.top5.map((id) => `${nameOf(id)}: ${statOf(id)?.why ?? ""}`),
+    brand: girl ? "Blueprint" : "Blueprint For a Man",
+    traits: analysis.top5.map((id) => presentText(`${nameOf(id)}: ${statOf(id)?.why ?? ""}`, girl)),
     careers: analysis.careers.slice(0, 5).map((item) => ({
       name: item.career.name,
       pct: item.pct,
@@ -205,15 +212,15 @@ export function planPdfInput(analysis: Analysis, rows: ResolvedRow[], dateLine: 
   };
 }
 
-export function planPdf(analysis: Analysis, rows: ResolvedRow[], dateLine: string): Uint8Array {
-  return makePlanPdf(planPdfInput(analysis, rows, dateLine));
+export function planPdf(analysis: Analysis, rows: ResolvedRow[], dateLine: string, profile: Profile | null = null): Uint8Array {
+  return makePlanPdf(planPdfInput(analysis, rows, dateLine, profile));
 }
 
-export function planText(analysis: Analysis, rows: ResolvedRow[]): string {
+export function planText(analysis: Analysis, rows: ResolvedRow[], profile: Profile | null = null): string {
   const selected = pdfRows(rows);
   const lines: string[] = [];
   const top = analysis.careers[0]?.career;
-  lines.push("BLUEPRINT FOR A MAN: MY 2027 PLAN");
+  lines.push(isGirlProfile(profile) ? "BLUEPRINT: MY 2027 PLAN" : "BLUEPRINT FOR A MAN: MY 2027 PLAN");
   lines.push(`${analysis.title} · ${analysis.archeLabel}`);
   if (top) lines.push(`Top career match: ${top.name} (${top.route})`);
   lines.push("");

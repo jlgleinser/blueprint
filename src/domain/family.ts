@@ -1,6 +1,7 @@
 import { decideAge } from "../server/age";
 import { isCrisisText, isUnsafeText } from "./refine";
-import { CATS, DECS, decisionById, stageForAge } from "./lifemap";
+import { stageForAge } from "./lifemap";
+import { getLifeMap, menLifeMap, resolveMapId, type LifeMap, type MapId } from "./maps";
 import { ABILITIES, GENDERS, INTERESTS, SCHOOL_STAGES, SETTINGS, US_STATES, type Profile } from "./profile";
 
 export const CONCERNS = [
@@ -93,6 +94,8 @@ export interface MapSnapshot {
   hidden: { id: string; untilStage?: number }[];
   focus: string[];
   extraGoals: { id: string; title: string; decisionId: string; active: boolean; fromParent: boolean }[];
+  /** Set only when a parent picks a map. Absent means the map follows gender. */
+  mapChoice?: MapId | null;
 }
 
 export type DiffOp =
@@ -168,13 +171,25 @@ export function profileDiffs(parent: Enrollment, child: SelfReport | null): { fi
   return rows;
 }
 
-export function suggestedDecisions(age: number, survey: ParentSurvey | null, planCategories: string[]): string[] {
+export function childMapId(enrollment: { gender?: string | null } | null, selfReport: { gender?: string | null } | null, map: MapSnapshot | null): MapId {
+  return resolveMapId({
+    mapChoice: map?.mapChoice,
+    childGender: selfReport?.gender,
+    parentGender: enrollment?.gender,
+  });
+}
+
+export function lifeMapForChild(enrollment: { gender?: string | null } | null, selfReport: { gender?: string | null } | null, map: MapSnapshot | null): LifeMap {
+  return getLifeMap(childMapId(enrollment, selfReport, map));
+}
+
+export function suggestedDecisions(age: number, survey: ParentSurvey | null, planCategories: string[], map: LifeMap = menLifeMap()): string[] {
   const stage = stageForAge(age);
   const boosted = new Set<string>();
   for (const concern of survey?.concerns ?? []) {
     for (const cat of CONCERN_CATEGORIES[concern] ?? []) boosted.add(cat);
   }
-  return DECS.filter((item) => {
+  return map.decisions.filter((item) => {
     const inStage = item.from <= stage && item.to >= stage;
     const previewOk = item.from > stage && item.from === stage + 1;
     if (!inStage && !previewOk) return false;
@@ -183,11 +198,13 @@ export function suggestedDecisions(age: number, survey: ParentSurvey | null, pla
   }).map((item) => item.id);
 }
 
-export function guidanceSummary(survey: ParentSurvey | null): string {
+export function guidanceSummary(survey: ParentSurvey | null, girl = false): string {
   if (!survey) return "You have not filled in the guidance survey yet. It is optional, and your child never sees what you write.";
   const concerns = survey.concerns.map((id) => CONCERNS.find((item) => item.id === id)?.label ?? id);
-  const top = survey.priorities[0] ?? "his character";
-  return `Your top priority, ${top.toLowerCase()}, is weighted first. Concerns you marked (${concerns.join(", ") || "none yet"}) nudge which life-map decisions we suggest. His own answers still outrank yours when they disagree. He never sees the words you wrote.`;
+  const top = survey.priorities[0] ?? (girl ? "her character" : "his character");
+  const who = girl ? "Her" : "His";
+  const pronoun = girl ? "She" : "He";
+  return `Your top priority, ${top.toLowerCase()}, is weighted first. Concerns you marked (${concerns.join(", ") || "none yet"}) nudge which life-map decisions we suggest. ${who} own answers still outrank yours when they disagree. ${pronoun} never sees the words you wrote.`;
 }
 
 export function parentPromptBlock(survey: ParentSurvey | null, enrollment: Enrollment | null): string | null {
@@ -205,7 +222,11 @@ export function parentPromptBlock(survey: ParentSurvey | null, enrollment: Enrol
   });
 }
 
-export function draftParentEdit(text: string, actorName: string): ProposedDiff | { error: string } {
+function decisionIdOn(map: LifeMap, id: string): boolean {
+  return map.decisions.some((item) => item.id === id);
+}
+
+export function draftParentEdit(text: string, actorName: string, map: LifeMap = menLifeMap()): ProposedDiff | { error: string } {
   const cleaned = text.replace(/\s+/g, " ").trim();
   if (!cleaned) return { error: "Write what you want to change." };
   if (isCrisisText(cleaned)) {
@@ -213,13 +234,13 @@ export function draftParentEdit(text: string, actorName: string): ProposedDiff |
   }
   if (isUnsafeText(cleaned)) return { error: "That request is outside what this app will plan for a teenager." };
   const lower = cleaned.toLowerCase();
-  if (/dating/.test(lower) && /(drop|hide|pause|hold|until 16|not yet)/.test(lower)) {
+  if (/dating/.test(lower) && /(drop|hide|pause|hold|until 16|not yet)/.test(lower) && map.categories.some((cat) => cat.id === "rel")) {
     return {
       summary: `${actorName} set the dating category aside until 16.`,
       ops: [{ op: "hide_category", categoryId: "rel", untilStage: 1 }],
     };
   }
-  const hide = CATS.find((cat) => lower.includes(cat.name.toLowerCase()) && /(drop|hide|remove|pause)/.test(lower));
+  const hide = map.categories.find((cat) => lower.includes(cat.name.toLowerCase()) && /(drop|hide|remove|pause)/.test(lower));
   if (hide) {
     return { summary: `${actorName} hid ${hide.name} on the map for now.`, ops: [{ op: "hide_category", categoryId: hide.id }] };
   }
@@ -227,17 +248,20 @@ export function draftParentEdit(text: string, actorName: string): ProposedDiff |
   if (add) {
     const title = add[1].replace(/[.]+$/, "").trim().slice(0, 140);
     if (title.length < 4) return { error: "Name the goal a little more clearly." };
-    const decision = /pilot|ground school|fly/.test(lower) ? "c3" : /sleep|phone/.test(lower) ? "h1" : "ch2";
+    const sleepId = decisionIdOn(map, "h1") ? "h1" : decisionIdOn(map, "h1w") ? "h1w" : map.decisions[0]?.id ?? "";
+    const characterId = decisionIdOn(map, "ch2") ? "ch2" : decisionIdOn(map, "ch1w") ? "ch1w" : sleepId;
+    const decision = /pilot|ground school|fly/.test(lower) && decisionIdOn(map, "c3") ? "c3" : /sleep|phone/.test(lower) ? sleepId : characterId;
+    if (!decision) return { error: "Name a decision that is on this child's map." };
     return { summary: `${actorName} added a goal: ${title}.`, ops: [{ op: "add_goal", title, decisionId: decision }] };
   }
-  const focus = DECS.find((item) => lower.includes(item.title.toLowerCase()));
+  const focus = map.decisions.find((item) => lower.includes(item.title.toLowerCase()));
   if (focus && /(focus|work on|start)/.test(lower)) {
     return { summary: `${actorName} marked “${focus.title}” as something to work on.`, ops: [{ op: "focus_decision", decisionId: focus.id }] };
   }
   return { error: "Try “add a goal for …” or “drop the dating category until 16.”" };
 }
 
-export function sanitizeDiff(raw: unknown, actorName: string, knownGoalIds?: Set<string>): ProposedDiff | null {
+export function sanitizeDiff(raw: unknown, actorName: string, knownGoalIds?: Set<string>, map: LifeMap = menLifeMap()): ProposedDiff | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as { summary?: unknown; ops?: unknown };
   const summary = typeof row.summary === "string" ? row.summary.replace(/\s+/g, " ").trim().slice(0, 240) : "";
@@ -246,20 +270,22 @@ export function sanitizeDiff(raw: unknown, actorName: string, knownGoalIds?: Set
   const ops: DiffOp[] = [];
   for (const item of row.ops) {
     if (!item || typeof item !== "object") continue;
-    const op = item as DiffOp;
-    if (op.op === "add_goal" && typeof op.title === "string" && decisionById(op.decisionId)) {
+    const op = item as DiffOp & { decisionId?: string; categoryId?: string; title?: string; goalId?: string; untilStage?: number };
+    const knownDecision = typeof op.decisionId === "string" && map.decisions.some((row) => row.id === op.decisionId);
+    const knownCategory = typeof op.categoryId === "string" && map.categories.some((cat) => cat.id === op.categoryId);
+    if (op.op === "add_goal" && typeof op.title === "string" && knownDecision) {
       const title = op.title.replace(/\s+/g, " ").trim().slice(0, 140);
       if (title && !isUnsafeText(title)) ops.push({ op: "add_goal", title, decisionId: op.decisionId });
     } else if (op.op === "remove_goal" && typeof op.goalId === "string" && knownGoalIds?.has(op.goalId)) {
       ops.push({ op: "remove_goal", goalId: op.goalId });
-    } else if (op.op === "hide_category" && CATS.some((cat) => cat.id === op.categoryId)) {
+    } else if (op.op === "hide_category" && knownCategory) {
       const until = typeof op.untilStage === "number" && Number.isInteger(op.untilStage) && op.untilStage >= 0 && op.untilStage <= 5 ? op.untilStage : undefined;
       ops.push(until === undefined ? { op: "hide_category", categoryId: op.categoryId } : { op: "hide_category", categoryId: op.categoryId, untilStage: until });
-    } else if (op.op === "show_category" && CATS.some((cat) => cat.id === op.categoryId)) {
+    } else if (op.op === "show_category" && knownCategory) {
       ops.push({ op: "show_category", categoryId: op.categoryId });
-    } else if (op.op === "focus_decision" && decisionById(op.decisionId)) {
+    } else if (op.op === "focus_decision" && knownDecision) {
       ops.push({ op: "focus_decision", decisionId: op.decisionId });
-    } else if (op.op === "unfocus_decision" && decisionById(op.decisionId)) {
+    } else if (op.op === "unfocus_decision" && knownDecision) {
       ops.push({ op: "unfocus_decision", decisionId: op.decisionId });
     }
     if (ops.length === 8) break;
@@ -273,6 +299,7 @@ export function applyOps(snapshot: MapSnapshot, ops: DiffOp[]): MapSnapshot {
     hidden: snapshot.hidden.map((item) => ({ ...item })),
     focus: [...snapshot.focus],
     extraGoals: snapshot.extraGoals.map((item) => ({ ...item })),
+    mapChoice: snapshot.mapChoice,
   };
   for (const op of ops) {
     if (op.op === "hide_category") {
@@ -353,7 +380,7 @@ export function parseEnrollment(input: unknown, now = new Date()): { ok: true; e
   const setting = SETTINGS.find((item) => item.id === raw.setting)?.id ?? "unspecified";
   const timezone = clean(raw.timezone, 64) || "America/Chicago";
   if (!firstName || !gender || !schoolStage || !schoolType || !US_STATES.includes(region) || !isTimezone(timezone)) {
-    return { ok: false, status: 400, code: "enrollment", error: "Add his name, gender, school, state, and time zone." };
+    return { ok: false, status: 400, code: "enrollment", error: "Add a first name, gender, school, state, and time zone." };
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, status: 400, code: "email", error: "Add the child's email so you can invite him and send reminders." };
   const interests = Array.isArray(raw.interests) ? raw.interests.filter((item): item is string => INTERESTS.some((row) => row.id === item)).slice(0, 3) : [];

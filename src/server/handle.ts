@@ -8,7 +8,7 @@ import { utcDate } from "./age";
 import { createAiClient } from "./ai";
 import { hashToken, login, signup, startSession } from "./auth-service";
 import { currentAge } from "./age";
-import { childMapView, acceptChildInvite, acceptGuardianInvite, confirmEdit, createChildInvite, createGuardianInvite, parentChildPayload, proposeEdit, resetPassword, resetRequest, saveParentSurvey, saveSchedule, undoEdit } from "./family-service";
+import { childMapView, acceptChildInvite, acceptGuardianInvite, confirmEdit, createChildInvite, createGuardianInvite, parentChildPayload, proposeEdit, resetPassword, resetRequest, saveParentSurvey, saveSchedule, setMapChoice, undoEdit } from "./family-service";
 import { privateParentText, questionsEchoPrivate } from "../domain/family";
 import { buildContext, checkedAnswers, generateQuestions, interpretAnswers } from "./refine-logic";
 import { sendEmail } from "./email";
@@ -555,6 +555,13 @@ async function route(req: Request, store: Store, path: string): Promise<Response
     if (req.method === "POST" && editAction) {
       const editId = decodeURIComponent(editAction[1] ?? "");
       const result = editAction[2] === "confirm" ? await confirmEdit(store, user, childId, editId) : await undoEdit(store, user, childId, editId);
+      if (!result.ok) return json({ error: result.error }, result.status);
+      return json(result);
+    }
+    if (req.method === "PUT" && rest === "map") {
+      const body = await readBody(req);
+      const choice = body.mapChoice === null || body.mapChoice === "" ? null : body.mapChoice;
+      const result = await setMapChoice(store, user, childId, choice);
       if (!result.ok) return json({ error: result.error }, result.status);
       return json(result);
     }

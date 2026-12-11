@@ -3,6 +3,7 @@ import type { Analysis } from "../domain/analyze";
 import { MONTHS, PILLARS, QLABEL } from "../domain/library";
 import { cycleCategory, planCounts, planPdf, planText, resolvePlan, type PlanSelections, type ResolvedLine, type ResolvedRow } from "../domain/plan";
 import type { Profile } from "../domain/profile";
+import { isGirlProfile } from "../domain/audience";
 import { voiceFor } from "../domain/profile";
 import { Button, Segmented } from "./ui";
 
@@ -40,7 +41,7 @@ export function PlanEditor(props: {
   const rows = useMemo(() => resolvePlan(props.analysis, selections, props.profile), [props.analysis, selections, props.profile]);
   const counts = planCounts(rows);
   const voice = voiceFor(props.profile, { title: props.analysis.title, archeLabel: props.analysis.archeLabel, topCareer: props.analysis.careers[0]?.career.name });
-  const text = planText(props.analysis, rows);
+  const text = planText(props.analysis, rows, props.profile);
 
   async function saveLatest(next: PlanSelections) {
     pending.current = next;
@@ -69,14 +70,14 @@ export function PlanEditor(props: {
   const cycleGoal = (pillar: string, direction: number) => patch({ ...selections, goalIdx: { ...selections.goalIdx, [pillar]: (selections.goalIdx?.[pillar] ?? 0) + direction } }, true);
 
   function pdfBytes(): Blob {
-    const bytes = planPdf(props.analysis, rows, `Built from my answers on ${new Date().toDateString()}`);
+    const bytes = planPdf(props.analysis, rows, `Built from my answers on ${new Date().toDateString()}`, props.profile);
     return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], { type: "application/pdf" });
   }
   function downloadPdf() {
     const url = URL.createObjectURL(pdfBytes());
     const link = document.createElement("a");
     link.href = url;
-    link.download = "Blueprint-For-A-Man-2027-Plan.pdf";
+    link.download = isGirlProfile(props.profile) ? "Blueprint-2027-Plan.pdf" : "Blueprint-For-A-Man-2027-Plan.pdf";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
     setPdfMsg("PDF built. If it didn't download, use Open in new tab, or Copy.");

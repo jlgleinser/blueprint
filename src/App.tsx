@@ -11,6 +11,8 @@ import { Button } from "./components/ui";
 import { N } from "./domain/library";
 import type { Ranks } from "./domain/library";
 import type { PlanSelections } from "./domain/plan";
+import { isFemaleGender } from "./domain/gender";
+import { parseMapQuery, type MapId } from "./domain/maps";
 import { voiceFor } from "./domain/profile";
 import type { AppState } from "./types";
 import { DocsPage } from "./pages/DocsPage";
@@ -119,14 +121,18 @@ export function App() {
   }
   if (path === "/map") {
     const family = state?.family;
-    const overlay = state?.role === "child" && family ? {
+    const ownMap: MapId | null = state?.role === "child"
+      ? (family?.mapId ?? (isFemaleGender(state.user.onboarding?.gender) ? "young-women" : "young-men"))
+      : null;
+    const initialMap = parseMapQuery(new URLSearchParams(window.location.search).get("for")) ?? ownMap ?? "young-men";
+    const overlay = state?.role === "child" && family && initialMap === (ownMap ?? "young-men") ? {
       focus: family.focus ?? [],
       suggested: family.suggested ?? [],
       extra: (family.extraGoals ?? []).map((goal) => ({ decisionId: goal.decisionId, title: goal.title })),
       hidden: (family.hidden ?? []).map((item) => item.id),
       label: "Your plan is highlighted on the map.",
     } : null;
-    return <MapPage overlay={overlay} />;
+    return <MapPage overlay={overlay} initialMap={initialMap} ownMap={ownMap} />;
   }
   if (path.startsWith("/invite/")) return <InvitePage code={decodeURIComponent(path.split("/")[2] ?? "")} />;
   if (path.startsWith("/reset")) return <TokenForm title="Choose a new password" path="/api/auth/reset" fields={["token", "password"]} />;
@@ -142,12 +148,14 @@ export function App() {
   }
 
   const voice = voiceFor(state.user.onboarding, { title: "", archeLabel: "", topCareer: undefined });
+  const girl = state.role === "child" && (state.family?.mapId === "young-women" || (state.family?.mapId !== "young-men" && isFemaleGender(state.user.onboarding?.gender)));
+  const brand = girl ? "Blueprint" : "Blueprint For a Man";
   const snapshot = analyze(ranks, { adjustments: state.adjustments, profile: state.user.onboarding });
   const look = portraitLook(snapshot, progressOf(ranks, position));
   return (
     <div className="app">
       <header className="topbar">
-        <h1 className="brand"><span>Ages 13 and up</span>Blueprint For a Man</h1>
+        <h1 className="brand"><span>Ages 13 and up</span>{brand}</h1>
         <nav className="tabs">
           {state.role === "parent" ? null : <Button variant={tab === "dash" ? "primary" : "ghost"} onClick={() => setTab("dash")}>Dashboard</Button>}
           {state.role === "parent" ? null : <Button variant={tab === "build" ? "primary" : "ghost"} onClick={() => setTab("build")}>Blueprint</Button>}

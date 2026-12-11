@@ -34,7 +34,8 @@ export const SRC: Record<string, Src> = {
   calc: { title: "Compound growth illustration", site: "Grok Bot calculation", href: "" },
 };
 
-export interface Cat { id: string; name: string; why: string; minors: string[] }
+export interface ResearchNote { note: string; sourceId: string }
+export interface Cat { id: string; name: string; why: string; minors: string[]; research?: ResearchNote[] }
 export const CATS: Cat[] = [
   { id: "edu", name: "Education", why: "Sets which doors are open at 18 and what they cost.", minors: ["High school track", "Grades and tests", "Path after high school", "Field of study", "Paying for it", "Grad school and credentials", "Lifelong learning"] },
   { id: "car", name: "Career & Work", why: "How he provides, what he builds, and where his hours go.", minors: ["Interests and aptitude", "First jobs", "Career field", "Employee, owner, or family business", "Pivots and promotion", "Retirement timing"] },
@@ -53,7 +54,7 @@ export const CATS: Cat[] = [
 ];
 
 export interface Point { t: string; s: string }
-export interface Dec { id: string; cat: string; minor: string; title: string; from: number; to: number; options: string; stakes: string; undo: string; needs: string[]; data: Point[] }
+export interface Dec { id: string; cat: string; minor: string; title: string; from: number; to: number; options: string; stakes: string; undo: string; needs: string[]; data: Point[]; matters?: string }
 
 export const D = (id: string, cat: string, minor: string, title: string, from: number, to: number, options: string, stakes: string, undo: string, needs: string[], data: Point[] = []): Dec => ({ id, cat, minor, title, from, to, options, stakes, undo, needs, data });
 
@@ -163,11 +164,11 @@ export const GOALS: Record<string, string[]> = {
 
 export const STAGE_AGES = ["13–15", "16–18", "19–22", "23–29", "30–39", "40+"];
 
-export function categoryName(id: string): string {
-  return CATS.find((cat) => cat.id === id)?.name ?? id;
+export function categoryName(id: string, cats: Cat[] = CATS): string {
+  return cats.find((cat) => cat.id === id)?.name ?? id;
 }
-export function decisionById(id: string): Dec | undefined {
-  return DECS.find((item) => item.id === id);
+export function decisionById(id: string, decisions: Dec[] = DECS): Dec | undefined {
+  return decisions.find((item) => item.id === id);
 }
 export function decisionAges(decision: Dec): string {
   return decision.from === decision.to ? STAGES[decision.from] : STAGES[decision.from] + " to " + STAGES[decision.to];
@@ -177,8 +178,8 @@ export function decisionScope(decision: Dec): "Act now" | "Prepare" | "Preview" 
   if (decision.from === 2) return "Prepare";
   return "Preview";
 }
-export function unlocksOf(id: string): Dec[] {
-  return DECS.filter((item) => item.needs.includes(id));
+export function unlocksOf(id: string, decisions: Dec[] = DECS): Dec[] {
+  return decisions.filter((item) => item.needs.includes(id));
 }
 export function stageForAge(age: number): number {
   if (age < 16) return 0;
