@@ -51,8 +51,8 @@ export function AuthScreen(props: { onDone: () => Promise<void> }) {
       <div className="layout">
         <section className="panel grow">
           <p className="kicker">{mode === "signup" ? "Create your profile" : "Welcome back"}</p>
-          <h2>Who do you want to become?</h2>
-          <p>Rank what matters, see the man those choices point to, and keep a one-year plan you can actually track. For ages 13 and up.</p>
+          <h2>A parent starts the account</h2>
+          <p>You need to be 18 or older. Then you invite your son, who must be 13 or older and chooses his own password. The life map is public at <a href="/map">/map</a>, and the explanation is in <a href="/docs/index">Docs</a>.</p>
           <div className="segmented" style={{ margin: "12px 0" }}>
             <button type="button" className={mode === "signup" ? "on" : ""} onClick={() => setMode("signup")}>Sign up</button>
             <button type="button" className={mode === "login" ? "on" : ""} onClick={() => setMode("login")}>Log in</button>

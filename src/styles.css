@@ -160,6 +160,26 @@ p { line-height: 1.5; }
   .grid-traits.wide { grid-template-columns: 1fr 1fr; }
 }
 
+.docs-layout { display: grid; gap: 16px; }
+.docs-side { display: flex; flex-direction: column; gap: 8px; }
+.docs-side a { color: var(--muted); text-decoration: none; display: block; padding: 4px 0; }
+.docs-side a.on { color: var(--gold); }
+.map-scroll { overflow-x: auto; margin-top: 12px; }
+.map-board { min-width: 980px; }
+.map-row { display: flex; border-bottom: 1px solid var(--line); }
+.map-head { color: var(--faint); }
+.map-row > :first-child { width: 160px; flex: 0 0 160px; padding: 8px 8px 8px 0; }
+.map-cols { flex: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; padding: 8px 0; }
+.map-card { text-align: left; background: #10151f; border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 6px 8px; }
+.map-card.on { background: var(--gold); color: var(--ink-on-gold); }
+.map-card.mine { border-color: var(--teal); }
+a { color: var(--gold); }
+
+@media (min-width: 900px) {
+  .docs-layout { grid-template-columns: 220px 1fr; align-items: start; }
+  .docs-side { position: sticky; top: 12px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;

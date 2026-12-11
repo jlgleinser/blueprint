@@ -11,6 +11,7 @@ import { currentAge } from "./age";
 import { childMapView, acceptChildInvite, acceptGuardianInvite, confirmEdit, createChildInvite, createGuardianInvite, parentChildPayload, proposeEdit, resetPassword, resetRequest, saveParentSurvey, saveSchedule, undoEdit } from "./family-service";
 import { privateParentText, questionsEchoPrivate } from "../domain/family";
 import { buildContext, checkedAnswers, generateQuestions, interpretAnswers } from "./refine-logic";
+import { sendEmail } from "./email";
 import { StoreUnavailableError, getStore, type QaRecord, type Store, type UserRecord } from "./store";
 
 const COOKIE = "bfm_session";
@@ -262,6 +263,31 @@ async function route(req: Request, store: Store, path: string): Promise<Response
     const row = await store.findToken(hashToken(typeof body.token === "string" ? body.token : ""));
     if (!row || row.purpose !== "verify") return json({ error: "That confirmation link is no longer valid." }, 400);
     await store.updateUser(row.userId, { emailVerifiedAt: new Date().toISOString() });
+    await store.useToken(row.id, new Date().toISOString());
+    return json({ ok: true });
+  }
+  if (req.method === "POST" && path === "/api/auth/pause") {
+    const body = await readBody(req);
+    const row = await store.findToken(hashToken(typeof body.token === "string" ? body.token : ""));
+    if (!row || row.purpose !== "pause") return json({ error: "That pause link is no longer valid." }, 400);
+    const settings = await store.getAccountability(row.userId);
+    if (settings) {
+      settings.paused = true;
+      await store.saveAccountability(settings);
+    }
+    const child = await store.findUserById(row.userId);
+    const links = await store.linksForChild(row.userId);
+    for (const link of links) {
+      const parent = await store.findUserById(link.parentId);
+      if (!parent?.email) continue;
+      await sendEmail(store, {
+        userId: parent.id,
+        to: parent.email,
+        kind: "pause-notice",
+        subject: `${child?.displayName || "Your child"} paused reminders`,
+        text: `${child?.displayName || "Your child"} paused Blueprint reminder emails. You can turn them back on from your parent dashboard.`,
+      });
+    }
     await store.useToken(row.id, new Date().toISOString());
     return json({ ok: true });
   }

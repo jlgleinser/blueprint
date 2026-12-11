@@ -5,6 +5,15 @@ import type { Profile } from "./domain/profile";
 import type { RefineQuestion } from "./domain/refine";
 import type { Dashboard, TrackedTask } from "./domain/tasks";
 
+export interface FamilyState {
+  children?: { id: string; name: string | null; kind: string; emailVerified: boolean }[];
+  notices?: { id: string; text: string }[];
+  focus?: string[];
+  suggested?: string[];
+  extraGoals?: { id: string; title: string; decisionId: string; active: boolean }[];
+  hidden?: { id: string }[];
+}
+
 export interface AppState {
   user: {
     id: string;
@@ -26,4 +35,6 @@ export interface AppState {
   history: { id: string; kind: string; question: { id?: string; prompt?: string; options?: string[] }; answer: unknown; createdAt: string }[];
   explanation: string | null;
   notes: string[];
+  role?: "parent" | "child";
+  family?: FamilyState;
 }

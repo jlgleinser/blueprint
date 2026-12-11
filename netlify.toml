@@ -9,6 +9,9 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
+[functions."accountability-schedule"]
+  schedule = "0 * * * *"
+
 [dev]
   command = "npx vite --port 5173 --host 127.0.0.1"
   targetPort = 5173

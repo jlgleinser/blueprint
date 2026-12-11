@@ -13,7 +13,21 @@ import type { Ranks } from "./domain/library";
 import type { PlanSelections } from "./domain/plan";
 import { voiceFor } from "./domain/profile";
 import type { AppState } from "./types";
+import { DocsPage } from "./pages/DocsPage";
+import { InvitePage } from "./pages/InvitePage";
+import { MapPage } from "./pages/MapPage";
+import { ParentPortal } from "./pages/ParentPortal";
 import "./styles.css";
+
+function usePath(): string {
+  const [path, setPath] = useState(window.location.pathname);
+  useEffect(() => {
+    const onPop = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  return path;
+}
 
 type Phase = "loading" | "auth" | "onboarding" | "refine" | "app";
 
@@ -30,6 +44,7 @@ function formatAnswer(answer: unknown): string {
 }
 
 export function App() {
+  const path = usePath();
   const [state, setState] = useState<AppState | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
   const [tab, setTab] = useState<"dash" | "build" | "account">("build");
@@ -98,6 +113,26 @@ export function App() {
     setPhase("auth");
   }
 
+  if (path.startsWith("/docs")) {
+    const slug = path.replace(/^\/docs\/?/, "") || "index";
+    return <DocsPage slug={slug} />;
+  }
+  if (path === "/map") {
+    const family = state?.family;
+    const overlay = state?.role === "child" && family ? {
+      focus: family.focus ?? [],
+      suggested: family.suggested ?? [],
+      extra: (family.extraGoals ?? []).map((goal) => ({ decisionId: goal.decisionId, title: goal.title })),
+      hidden: (family.hidden ?? []).map((item) => item.id),
+      label: "Your plan is highlighted on the map.",
+    } : null;
+    return <MapPage overlay={overlay} />;
+  }
+  if (path.startsWith("/invite/")) return <InvitePage code={decodeURIComponent(path.split("/")[2] ?? "")} />;
+  if (path.startsWith("/reset")) return <TokenForm title="Choose a new password" path="/api/auth/reset" fields={["token", "password"]} />;
+  if (path.startsWith("/verify")) return <TokenForm title="Confirm your email" path="/api/auth/verify" fields={["token"]} />;
+  if (path.startsWith("/pause")) return <TokenForm title="Pause reminders" path="/api/auth/pause" fields={["token"]} />;
+
   if (phase === "loading") return <div className="app"><p>Loading your blueprint…</p></div>;
   if (phase === "auth") return <AuthScreen onDone={refresh} />;
   if (!state) return <div className="app"><p className="error">{error || "Something went wrong."}</p></div>;
@@ -114,14 +149,18 @@ export function App() {
       <header className="topbar">
         <h1 className="brand"><span>Ages 13 and up</span>Blueprint For a Man</h1>
         <nav className="tabs">
-          <Button variant={tab === "dash" ? "primary" : "ghost"} onClick={() => setTab("dash")}>Dashboard</Button>
-          <Button variant={tab === "build" ? "primary" : "ghost"} onClick={() => setTab("build")}>Blueprint</Button>
+          {state.role === "parent" ? null : <Button variant={tab === "dash" ? "primary" : "ghost"} onClick={() => setTab("dash")}>Dashboard</Button>}
+          {state.role === "parent" ? null : <Button variant={tab === "build" ? "primary" : "ghost"} onClick={() => setTab("build")}>Blueprint</Button>}
+          <a className="btn ghost" href="/map">Life map</a>
+          <a className="btn ghost" href="/docs/index">Docs</a>
           <Button variant={tab === "account" ? "primary" : "ghost"} onClick={() => setTab("account")}>Account</Button>
         </nav>
       </header>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {note ? <div className="note" style={{ marginBottom: 16 }}><div className="kicker">From your check-in</div><p>{note}</p></div> : null}
-      {tab === "dash" ? (
+      {state.role === "child" && state.family?.notices && state.family.notices.length > 0 ? <div className="note">{state.family.notices[state.family.notices.length - 1]?.text}</div> : null}
+      {state.role === "parent" ? <ParentPortal children={state.family?.children ?? []} onOpenMap={() => { window.location.href = "/map"; }} /> : null}
+      {state.role !== "parent" && tab === "dash" ? (
         <div className="layout">
           <aside className="portrait-col">
             <Portrait look={look} answered={snapshot.tally.answered} total={N} title={snapshot.title} build={snapshot.build} />
@@ -140,7 +179,7 @@ export function App() {
           </div>
         </div>
       ) : null}
-      {tab === "build" ? (
+      {state.role !== "parent" && tab === "build" ? (
         <Builder
           ranks={ranks}
           position={position}
@@ -170,6 +209,32 @@ export function App() {
           </div>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+function TokenForm(props: { title: string; path: string; fields: string[] }) {
+  const token = new URLSearchParams(window.location.search).get("token") ?? "";
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  return (
+    <div className="app">
+      <section className="panel">
+        <h2>{props.title}</h2>
+        <form className="stack" onSubmit={(event) => {
+          event.preventDefault();
+          const body: Record<string, string> = {};
+          if (props.fields.includes("token")) body.token = token;
+          if (props.fields.includes("password")) body.password = password;
+          void api(props.path, { method: "POST", body: JSON.stringify(body) })
+            .then(() => setMessage("Done. You can return home."))
+            .catch((err: Error) => setMessage(err.message));
+        }}>
+          {props.fields.includes("password") ? <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="New password" /> : null}
+          {message ? <p>{message}</p> : null}
+          <Button variant="primary" type="submit">Continue</Button>
+        </form>
+      </section>
     </div>
   );
 }

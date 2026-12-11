@@ -14,6 +14,12 @@ Locally, if `NETLIFY_DB_URL` and `DATABASE_URL` are both unset and you are not o
 
 ## Auth
 
+Only a parent or guardian who is 18 or older can create an account. The child joins with an invite link or code and sets his own username and password. He must be 13 or older. A direct signup under 18, and any signup or invite under 13, is refused and nothing is stored.
+
+A parent can invite several children and can add a second parent or guardian. Every child page checks that link on the server. Parent A cannot open Parent B's child.
+
+Accounts that already existed before this change are migrated in place. If `age_at_signup` is 18 or older, the account becomes a parent. If it is 13 to 17, it stays a child account with its own login and can be linked later by inviting that same email. No rows are deleted.
+
 Signup takes a username or an email (or both), a password, and either a date of birth or an age.
 
 - Passwords are hashed with Node's `scrypt` and a random salt. The hash is stored. The password is not.
@@ -21,7 +27,9 @@ Signup takes a username or an email (or both), a password, and either a date of 
 - Age is checked before any row is written. Under 13 gets a refusal and nothing is stored. The users table also rejects an age under 13.
 - The age check uses the UTC calendar date. A birthday that is today in UTC counts as 13.
 
-There is no email verification and no password-reset mail. Those need a mail provider this app does not ship.
+Email verification, password reset, and Accountability reminders use the same mail adapter. Resend is the default sender when `RESEND_API_KEY` is set. With no key, messages are logged in `family_mail` and not delivered.
+
+The life map is its own page at `/map`. Logged-out visitors get the public map. A signed-in child sees his plan on it. The explanation, including how to read the map, each category, the parent guide, and privacy, is markdown under `content/docs` and is served at `/docs`.
 
 ## What the AI check-in does
 
@@ -99,7 +107,9 @@ Do this in the Netlify UI after the pull request is merged. Nothing in this repo
    - `AI_MODEL` — default `gpt-4o-mini`. Set this if the gateway expects a different model id.
    - `AI_API_KEY` and `AI_BASE_URL` — only if you are not using the injected gateway credentials
 6. Deploy, or merge to the production branch and let the automatic deploy run.
-7. Open the site, create an account with an age of 13 or older, finish the nine onboarding questions, rank the blueprint, and choose **Save plan and start tracking**. Log out and back in. The next login should ask for a fresh set of questions. If the gateway is not ready yet, the screen says the check-in could not be prepared and lets you continue.
+7. Open the site, create a parent account age 18 or older, invite a child who is 13 or older, and fill in the guidance survey. The child accepts the link, confirms his details, and ranks the blueprint.
+8. In Resend, add and verify the sending domain (the DNS records Resend shows you). Create an API key. In Netlify, set `RESEND_API_KEY`, `EMAIL_FROM` to an address on that domain, `EMAIL_PROVIDER=resend`, and `APP_URL` to the live site URL with no trailing slash. Until the key is set, mail stays in dry-run and is stored in `family_mail`.
+9. Scheduled functions: `netlify.toml` sets `accountability-schedule` to `0 * * * *` (hourly). After deploy, open **Project configuration → Functions** and confirm that scheduled function is listed. It runs on the published site. A reminder goes out only when the child's local hour matches the saved time, his email is verified, and Accountability is not paused.
 
 Deploy previews get their own database branch. Those branches can contain real accounts, and preview URLs may be reachable by anyone with the link.
 
@@ -118,6 +128,10 @@ See `.env.example`. The repository has no secrets.
 | `GEMINI_API_KEY`, `GOOGLE_GEMINI_BASE_URL` | Injected when that provider is selected | Gemini through the gateway |
 | `AI_API_KEY`, `AI_BASE_URL` | No | Explicit overrides for any provider |
 | `BFM_DATA_FILE` | No | Local JSON path. Default `.data/store.json` |
+| `APP_URL` | Yes, in production | Public site URL used in email links |
+| `EMAIL_PROVIDER` | No | `log` (default when no key) or `resend` |
+| `EMAIL_FROM` | Yes, to send | From address on your verified domain |
+| `RESEND_API_KEY` | No | Resend API key. Empty means dry-run |
 
 ## Tests
 
@@ -129,7 +143,8 @@ Vitest covers ranking math (including the 3/2/1/0 weights and the 32-career spli
 
 ## Known limitations
 
-- Password reset and email verification are not built. There is no mail provider.
+- Password reset and email verification send only when Resend is configured. Otherwise they are logged.
+- A parent survey is guidance. The child never receives the raw text. Confirmed goals are visible, with a note that a parent added them.
 - Hosted API calls need Netlify Database. Without it they return 503.
 - The check-in needs a working AI Gateway (or a key you set). A failed call skips the check-in for that login. It does not fall back to a written list of questions.
 - A check-in is asked on a new login after onboarding, not on every refresh of a session that is already open. An unfinished round stays open until it is answered.
