@@ -7,7 +7,8 @@ import { Builder } from "./components/Builder";
 import { Dashboard } from "./components/Dashboard";
 import { Onboarding } from "./components/Onboarding";
 import { Refine } from "./components/Refine";
-import { Button } from "./components/ui";
+import { Shell } from "./components/Shell";
+import { Button, Field } from "./components/ui";
 import { N } from "./domain/library";
 import type { Ranks } from "./domain/library";
 import type { PlanSelections } from "./domain/plan";
@@ -69,7 +70,7 @@ export function App() {
     else if (next.refinement.pending) setPhase("refine");
     else {
       setPhase("app");
-      setTab(prefer ?? (next.plan ? "dash" : "build"));
+      setTab(prefer ?? (next.role === "parent" ? "dash" : next.plan ? "dash" : "build"));
     }
   }, []);
 
@@ -174,23 +175,35 @@ export function App() {
   const brand = girl ? "Blueprint" : "Blueprint For a Man";
   const snapshot = analyze(ranks, { adjustments: state.adjustments, profile: state.user.onboarding });
   const look = portraitLook(snapshot, progressOf(ranks, position));
+  const parent = state.role === "parent";
+  const title = tab === "account" ? "Settings" : tab === "build" ? "Blueprint" : "Dashboard";
+  const nav = parent
+    ? [
+      { id: "children", label: "Children", active: tab !== "account", onClick: () => setTab("dash") },
+      { id: "map", label: "Life map", href: "/map" },
+      { id: "guide", label: "Parent guide", href: "/docs/parent-guide" },
+      { id: "settings", label: "Settings", active: tab === "account", onClick: () => setTab("account") },
+    ]
+    : [
+      { id: "dash", label: "Dashboard", active: tab === "dash", onClick: () => setTab("dash") },
+      { id: "build", label: "Blueprint", active: tab === "build", onClick: () => setTab("build") },
+      { id: "map", label: "Life map", href: girl ? "/map?for=young-women" : "/map" },
+      { id: "docs", label: "Docs", href: "/docs/index" },
+      { id: "settings", label: "Settings", active: tab === "account", onClick: () => setTab("account") },
+    ];
   return (
-    <div className="app">
-      <header className="topbar">
-        <h1 className="brand"><span>Ages 13 and up</span>{brand}</h1>
-        <nav className="tabs">
-          {state.role === "parent" ? null : <Button variant={tab === "dash" ? "primary" : "ghost"} onClick={() => setTab("dash")}>Dashboard</Button>}
-          {state.role === "parent" ? null : <Button variant={tab === "build" ? "primary" : "ghost"} onClick={() => setTab("build")}>Blueprint</Button>}
-          <a className="btn ghost" href="/map">Life map</a>
-          <a className="btn ghost" href="/docs/index">Docs</a>
-          <Button variant={tab === "account" ? "primary" : "ghost"} onClick={() => setTab("account")}>Account</Button>
-        </nav>
-      </header>
+    <Shell
+      brand={brand}
+      items={nav}
+      accountLabel={state.user.displayName || state.user.username || state.user.email || "Account"}
+      onLogout={() => { void logout(); }}
+      title={parent && tab !== "account" ? undefined : title}
+    >
       {error ? <p className="error" role="alert">{error}</p> : null}
       {note ? <div className="note" style={{ marginBottom: 16 }}><div className="kicker">From your check-in</div><p>{note}</p></div> : null}
       {state.role === "child" && state.family?.notices && state.family.notices.length > 0 ? <div className="note">{state.family.notices[state.family.notices.length - 1]?.text}</div> : null}
-      {state.role === "parent" ? <ParentPortal children={state.family?.children ?? []} onOpenMap={() => { window.location.href = "/map"; }} /> : null}
-      {state.role !== "parent" && tab === "dash" ? (
+      {parent && tab !== "account" ? <ParentPortal children={state.family?.children ?? []} onOpenMap={() => { window.location.href = "/map"; }} /> : null}
+      {!parent && tab === "dash" ? (
         <div className="layout">
           <aside className="portrait-col">
             <Portrait look={look} answered={snapshot.tally.answered} total={N} title={snapshot.title} build={snapshot.build} />
@@ -209,7 +222,7 @@ export function App() {
           </div>
         </div>
       ) : null}
-      {state.role !== "parent" && tab === "build" ? (
+      {!parent && tab === "build" ? (
         <Builder
           ranks={ranks}
           position={position}
@@ -239,7 +252,7 @@ export function App() {
           </div>
         </section>
       ) : null}
-    </div>
+    </Shell>
   );
 }
 
@@ -260,7 +273,7 @@ function TokenForm(props: { title: string; path: string; fields: string[] }) {
             .then(() => setMessage("Done. You can return home."))
             .catch((err: Error) => setMessage(err.message));
         }}>
-          {props.fields.includes("password") ? <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="New password" /> : null}
+          {props.fields.includes("password") ? <Field label="New password"><input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /></Field> : null}
           {message ? <p>{message}</p> : null}
           <Button variant="primary" type="submit">Continue</Button>
         </form>

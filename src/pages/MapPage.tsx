@@ -42,7 +42,7 @@ export function MapPage(props: { overlay?: MapOverlay | null; initialMap?: MapId
   }
 
   return (
-    <div className="app">
+    <div className="app map-page">
       <SiteNav brand={mapId === "young-women" ? "Blueprint" : "Blueprint For a Man"} />
       <section className="panel">
         <p className="kicker">{map.kicker}</p>
