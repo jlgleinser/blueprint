@@ -6,7 +6,7 @@ import type { RefineQuestion } from "./domain/refine";
 import type { Dashboard, TrackedTask } from "./domain/tasks";
 
 export interface FamilyState {
-  children?: { id: string; name: string | null; kind: string; emailVerified: boolean }[];
+  children?: { id: string; name: string | null; kind: string; emailVerified: boolean; mapId?: "young-men" | "young-women" }[];
   notices?: { id: string; text: string }[];
   focus?: string[];
   suggested?: string[];

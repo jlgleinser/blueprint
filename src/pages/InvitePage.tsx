@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Button } from "../components/ui";
+import { Button, Field } from "../components/ui";
 import { SiteNav } from "./SiteNav";
 
 export function InvitePage(props: { code: string }) {
@@ -19,8 +19,12 @@ export function InvitePage(props: { code: string }) {
             .then(() => { window.location.href = "/"; })
             .catch((err: Error) => setMessage(err.message));
         }}>
-          <input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username" />
-          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
+          <Field label="Username">
+            <input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} />
+          </Field>
+          <Field label="Password" hint="At least 8 characters.">
+            <input type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+          </Field>
           {message ? <p className="error">{message}</p> : null}
           <Button variant="primary" type="submit">Create my login</Button>
         </form>

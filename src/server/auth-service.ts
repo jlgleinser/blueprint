@@ -61,7 +61,7 @@ export async function signup(store: Store, body: SignupBody, now = new Date()): 
   }, now);
   if (!age.ok) {
     if (age.reason === "underage") {
-      return { ok: false, status: 403, code: "underage", error: "Blueprint For a Man is for ages 13 and up. Nothing you entered was saved." };
+      return { ok: false, status: 403, code: "underage", error: "Blueprint for a Life is for ages 13 and up. Nothing you entered was saved." };
     }
     return { ok: false, status: 400, error: age.reason ?? "Check your age and try again." };
   }
@@ -144,4 +144,42 @@ export async function login(store: Store, body: Record<string, unknown>, now = n
 
 export function publicAge(user: UserRecord, now = new Date()): number {
   return currentAge(user, now);
+}
+
+export async function updateAccount(store: Store, user: UserRecord, body: Record<string, unknown>): Promise<AuthOk | AuthNo> {
+  const patch: { displayName?: string; email?: string; emailVerifiedAt?: string | null } = {};
+  if (body.name !== undefined || body.displayName !== undefined) {
+    const name = cleanName(body.name ?? body.displayName);
+    if (!name) return { ok: false, status: 400, error: "Add your name." };
+    patch.displayName = name;
+  }
+  if (body.email !== undefined) {
+    const email = cleanLogin(body.email, 200);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, status: 400, error: "That email doesn't look right." };
+    const existing = await store.findUserByLogin(email);
+    if (existing && existing.id !== user.id) return { ok: false, status: 409, error: "That email is already in use." };
+    patch.email = email;
+    if (email !== user.email) patch.emailVerifiedAt = null;
+  }
+  if (patch.displayName === undefined && patch.email === undefined) {
+    return { ok: false, status: 400, error: "Add a name or an email to update." };
+  }
+  const saved = await store.updateAccount(user.id, patch);
+  if (saved === "taken") return { ok: false, status: 409, error: "That email is already in use." };
+  const next = await store.findUserById(user.id);
+  if (!next) return { ok: false, status: 400, error: "That account is no longer available." };
+  return { ok: true, token: "", user: next };
+}
+
+export async function changePassword(store: Store, user: UserRecord, currentPassword: unknown, nextPassword: unknown): Promise<AuthNo | { ok: true }> {
+  const current = typeof currentPassword === "string" ? currentPassword : "";
+  const next = typeof nextPassword === "string" ? nextPassword : "";
+  const match = await verifyPassword(current, user.passwordHash);
+  if (!match) return { ok: false, status: 401, error: "The current password is incorrect." };
+  if (next.length < 8 || next.length > 200) return { ok: false, status: 400, error: "Use a password of at least 8 characters." };
+  if (next.toLowerCase() === (user.email ?? "") || next.toLowerCase() === (user.username ?? "")) {
+    return { ok: false, status: 400, error: "Pick a password that isn't your username or email." };
+  }
+  await store.updatePassword(user.id, await hashPassword(next), user.emailVerifiedAt);
+  return { ok: true };
 }

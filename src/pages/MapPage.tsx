@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { decisionAges, decisionScope } from "../domain/lifemap";
 import type { Cat, Dec } from "../domain/lifemap";
-import { MAP_CHOICES, getLifeMap, parseMapQuery, type LifeMap, type MapId } from "../domain/maps";
+import { getLifeMap, type LifeMap, type MapId } from "../domain/maps";
 import { SiteNav } from "./SiteNav";
 
 export interface MapOverlay {
@@ -12,8 +12,14 @@ export interface MapOverlay {
   label: string;
 }
 
-export function MapPage(props: { overlay?: MapOverlay | null; initialMap?: MapId; ownMap?: MapId | null }) {
+export function MapPage(props: { overlay?: MapOverlay | null; initialMap?: MapId; ownMap?: MapId | null; embedded?: boolean }) {
   const [mapId, setMapId] = useState<MapId>(props.initialMap ?? "young-men");
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("for") === mapId) return;
+    url.searchParams.set("for", mapId);
+    window.history.replaceState({}, "", url);
+  }, [mapId]);
   const map = getLifeMap(mapId);
   const overlay = props.ownMap && props.ownMap !== mapId ? null : props.overlay ?? null;
   const [category, setCategory] = useState("all");
@@ -42,17 +48,23 @@ export function MapPage(props: { overlay?: MapOverlay | null; initialMap?: MapId
   }
 
   return (
-    <div className="app">
-      <SiteNav brand={mapId === "young-women" ? "Blueprint" : "Blueprint For a Man"} />
+    <div className={props.embedded ? "map-embed" : "app map-page"}>
+      {props.embedded ? null : <SiteNav />}
       <section className="panel">
-        <p className="kicker">{map.kicker}</p>
-        <h2>{map.title}</h2>
-        <p className="muted">{overlay ? overlay.label : map.intro} The written explanation lives in <a href={mapId === "young-women" ? "/docs/two-maps" : "/docs/how-to-read"}>Docs</a>.</p>
-        <div className="row" role="group" aria-label="Which life map">
-          {MAP_CHOICES.map((choice) => (
-            <button key={choice.id} type="button" className={mapId === choice.id ? "btn primary" : "btn"} aria-pressed={mapId === choice.id} onClick={() => choose(choice.id)}>{choice.label}</button>
-          ))}
+        <div className="page-bar in-page">
+          <div>
+            <p className="kicker">{map.kicker}</p>
+            <h2>{map.title}</h2>
+          </div>
+          <label className="field map-switch">
+            <span className="label">Life map</span>
+            <select aria-label="Life map" value={mapId} onChange={(event) => choose(event.target.value === "young-women" ? "young-women" : "young-men")}>
+              <option value="young-men">Young man</option>
+              <option value="young-women">Young woman</option>
+            </select>
+          </label>
         </div>
+        <p className="muted">{overlay ? overlay.label : map.intro} The written explanation lives in <a href={mapId === "young-women" ? "/docs/two-maps" : "/docs/how-to-read"}>Docs</a>.</p>
         <div className="row">
           <select aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)}>
             <option value="all">All {map.categories.length} categories</option>
@@ -135,8 +147,4 @@ function DecisionDetail(props: { decision: Dec; map: LifeMap; category?: Cat }) 
       })}
     </div>
   );
-}
-
-export function initialMapFromLocation(search: string, fallback: MapId = "young-men"): MapId {
-  return parseMapQuery(new URLSearchParams(search).get("for")) ?? fallback;
 }
