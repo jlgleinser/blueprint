@@ -123,6 +123,29 @@ describe("auth", () => {
     expect(user?.ageAtSignup).toBeGreaterThanOrEqual(18);
     expect(user?.birthdate).toBe(yearsAgo(18));
   });
+
+  it("updates a signed-in profile and password without asking for a birthday", async () => {
+    const store = createMemoryStore();
+    const created = await handle(post("/api/auth/signup", {
+      name: "Pat Parent",
+      email: "pat@example.com",
+      password: "longpassword",
+      birthdate: yearsAgo(40),
+    }), store);
+    const cookie = created.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const renamed = await handle(post("/api/account", { name: "Patricia Parent", email: "pat.parent@example.com" }, cookie), store);
+    expect(renamed.status).toBe(200);
+    const user = await store.findUserByLogin("pat.parent@example.com");
+    expect(user?.displayName).toBe("Patricia Parent");
+    expect(await store.findUserByLogin("pat@example.com")).toBeNull();
+    const wrong = await handle(post("/api/account/password", { currentPassword: "nope-nope", password: "another-long" }, cookie), store);
+    expect(wrong.status).toBe(401);
+    const changed = await handle(post("/api/account/password", { currentPassword: "longpassword", password: "another-long" }, cookie), store);
+    expect(changed.status).toBe(200);
+    expect((await handle(post("/api/auth/login", { login: "pat.parent@example.com", password: "longpassword" }), store)).status).toBe(401);
+    expect((await handle(post("/api/auth/login", { login: "pat.parent@example.com", password: "another-long" }), store)).status).toBe(200);
+    expect((await handle(post("/api/auth/login", { login: "pat.parent@example.com", password: "another-long", birthdate: "1980-01-01" }), store)).status).toBe(400);
+  });
 });
 
 function yearsAgo(years: number): string {

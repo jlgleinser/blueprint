@@ -201,7 +201,7 @@ export function ParentPortal(props: { children: ChildCard[]; onOpenMap: (childId
                   <p className="muted">{card ? `${card.analysis.title} · ${card.analysis.archetype}` : "Opening their plan…"}</p>
                   <div className="row">
                     <Button variant="primary" onClick={() => setChildId(child.id)}>Open</Button>
-                    <a className="btn" href={`/map?for=${card?.mapId ?? "young-men"}`}>Life map</a>
+                    <a className="btn" href={`/map?for=${card?.mapId ?? "young-men"}&child=${child.id}`}>Life map</a>
                   </div>
                 </article>
               );
@@ -239,7 +239,7 @@ export function ParentPortal(props: { children: ChildCard[]; onOpenMap: (childId
               </select>
             </Field>
             {detail.mapChoice ? <Button onClick={() => { void api(`/api/children/${childId}/map`, { method: "PUT", body: JSON.stringify({ mapChoice: null }) }).then(() => api<Detail>(`/api/children/${childId}`)).then(setDetail); }}>Follow gender instead</Button> : null}
-            <a className="btn" href={`/map?for=${detail.mapId ?? "young-men"}`}>Open the full map</a>
+            <a className="btn" href={`/map?for=${detail.mapId ?? "young-men"}&child=${childId}`}>Open the full map</a>
             {detail.diffs.length > 0 ? (
               <>
                 <h3>Where your answers differ</h3>

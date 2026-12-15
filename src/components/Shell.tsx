@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { PRODUCT_NAME } from "../domain/brand";
 
 export interface ShellItem {
   id: string;
@@ -21,7 +22,7 @@ export function Shell(props: {
   return (
     <div className="shell">
       <aside className={open ? "sidebar open" : "sidebar"}>
-        <a className="brand" href="/"><span>Ages 13 and up</span>{props.brand}</a>
+        <a className="brand" href="/"><span>Ages 13 and up</span>{props.brand || PRODUCT_NAME}</a>
         <nav className="side-nav" aria-label="Account">
           {props.items.map((item) => item.href ? (
             <a key={item.id} href={item.href} className={item.active ? "on" : ""} onClick={() => setOpen(false)}>{item.label}</a>
@@ -30,7 +31,7 @@ export function Shell(props: {
           ))}
         </nav>
         <div className="side-account">
-          <p className="muted">{props.accountLabel}</p>
+          <a className="profile-link" href="/profile">{props.accountLabel}</a>
           <button type="button" className="btn ghost" onClick={props.onLogout}>Log out</button>
         </div>
       </aside>

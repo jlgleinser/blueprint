@@ -11,7 +11,7 @@ export interface Outbound {
 
 export async function sendEmail(store: Store, message: Outbound): Promise<"dry_run" | "sent" | "failed"> {
   const key = process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || "";
-  const from = process.env.EMAIL_FROM || "Blueprint For a Man <noreply@example.com>";
+  const from = process.env.EMAIL_FROM || "Blueprint for a Life <noreply@example.com>";
   let status: MailRecord["status"] = "dry_run";
   if (key && process.env.EMAIL_PROVIDER !== "log") {
     try {

@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "./brand";
 import { CAREERS, PILLARS, PLAN_GOALS, QUESTIONS, SECTIONS, STATS, TENSIONS, type Pillar } from "./library";
 import { isFemaleGender } from "./gender";
 import type { Profile } from "./profile";
@@ -14,8 +15,8 @@ export function isGirlProfile(profile: Profile | null | undefined): boolean {
 }
 
 const SPECIFIC: [RegExp, string][] = [
-  [/Blueprint For a Man/g, "Blueprint"],
-  [/BLUEPRINT FOR A MAN/g, "BLUEPRINT"],
+  [/Blueprint For a Man/g, PRODUCT_NAME],
+  [/BLUEPRINT FOR A MAN/g, PRODUCT_NAME.toUpperCase()],
   [/Friendships & Brotherhood/g, "Friendships & Sisterhood"],
   [/See your man/g, "See your character"],
   [/Your Man/g, "Your character"],
@@ -83,8 +84,8 @@ export function pillarLabel(id: Pillar, girl: boolean): string {
   return presentText(label, girl);
 }
 
-export function brandFor(girl: boolean): string {
-  return girl ? "Blueprint" : "Blueprint For a Man";
+export function brandFor(_girl: boolean): string {
+  return PRODUCT_NAME;
 }
 
 /** Every library string the builder can show a teen, after audience rewrite. */

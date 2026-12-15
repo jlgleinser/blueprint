@@ -237,6 +237,11 @@ a.btn.ghost { color: var(--ink); }
 .faq summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
 .faq details p { margin-top: 0; }
 .auth-card { max-width: 480px; margin: 8px auto 0; }
+.profile-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.map-switch { max-width: 280px; }
+@media (max-width: 800px) {
+  .profile-layout { grid-template-columns: 1fr; }
+}
 .auth-card .btn.ghost { padding-left: 0; }
 
 @media (min-width: 800px) {
@@ -279,6 +284,8 @@ a.btn.ghost { color: var(--ink); }
 }
 .side-nav a.on, .side-nav button.on, .side-nav a:hover, .side-nav button:hover { background: rgba(228, 196, 140, 0.12); }
 .side-account { margin-top: auto; display: flex; flex-direction: column; gap: 8px; }
+.profile-link { color: var(--ink); text-decoration: none; font-weight: 650; min-height: 44px; display: flex; align-items: center; padding: 8px 12px; border-radius: 10px; }
+.profile-link:hover { background: rgba(228, 196, 140, 0.12); }
 .shell-main { flex: 1; min-width: 0; }
 .shell-mobilebar { display: none; }
 .page { padding: 8px 32px 64px; }

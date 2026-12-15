@@ -38,8 +38,7 @@ export async function createChildInvite(store: Store, parent: UserRecord, body: 
     createdAt: now.toISOString(),
   });
   const link = `${appUrl()}/invite/${code}`;
-  const girl = isFemaleGender(parsed.enrollment.gender);
-  const product = girl ? "Blueprint" : "Blueprint For a Man";
+  const product = "Blueprint for a Life";
   await sendEmail(store, {
     userId: parent.id,
     to: parsed.enrollment.email,
@@ -87,7 +86,7 @@ export async function acceptChildInvite(store: Store, code: string, username: st
     userId: user.id,
     to: enrollment.email,
     kind: "verify",
-    subject: `Confirm your email for ${isFemaleGender(enrollment.gender) ? "Blueprint" : "Blueprint For a Man"}`,
+    subject: "Confirm your email for Blueprint for a Life",
     text: `Confirm this address so reminders can reach you:\n${appUrl()}/verify?token=${token}`,
   });
   return { ok: true as const, user };
@@ -104,7 +103,7 @@ export async function createGuardianInvite(store: Store, parent: UserRecord, chi
   });
   await sendEmail(store, {
     userId: parent.id, to: address, kind: "guardian-invite",
-    subject: "You've been added as a guardian on Blueprint For a Man",
+    subject: "You've been added as a guardian on Blueprint for a Life",
     text: `Open ${appUrl()}/invite/${code} after you log in with a parent account (18+).`,
   });
   return { ok: true as const, code };
@@ -175,7 +174,7 @@ export async function proposeEdit(store: Store, parent: UserRecord, childId: str
     const raw = await ai.complete(
       girl
         ? `You edit one child's life map. She is a teenage girl on the Life Map for Young Women. Do not call her a man or use brotherhood. Stay age-appropriate. No sexual content, substances how-tos, or anything illegal. Do not quote the parent's private notes back. Return only JSON: {"summary":"one sentence a teen can see","ops":[{"op":"add_goal","title":"...","decisionId":"h1w"}]}. Ops may be add_goal, remove_goal (goalId of a parent-added goal), hide_category (categoryId, optional untilStage 0-5), show_category, focus_decision, unfocus_decision. Use only ids from this catalog. At most 8 ops.`
-        : `You edit one child's life map for Blueprint For a Man. He is a teenage boy. Stay age-appropriate. No sexual content, substances how-tos, or anything illegal. Do not quote the parent's private notes back. Return only JSON: {"summary":"one sentence a teen can see","ops":[{"op":"add_goal","title":"...","decisionId":"h1"}]}. Ops may be add_goal, remove_goal (goalId of a parent-added goal), hide_category (categoryId, optional untilStage 0-5), show_category, focus_decision, unfocus_decision. Use only ids from the catalog. At most 8 ops. One request may need several ops.`,
+        : `You edit one child's life map for Blueprint for a Life. He is a teenage boy. Stay age-appropriate. No sexual content, substances how-tos, or anything illegal. Do not quote the parent's private notes back. Return only JSON: {"summary":"one sentence a teen can see","ops":[{"op":"add_goal","title":"...","decisionId":"h1"}]}. Ops may be add_goal, remove_goal (goalId of a parent-added goal), hide_category (categoryId, optional untilStage 0-5), show_category, focus_decision, unfocus_decision. Use only ids from the catalog. At most 8 ops. One request may need several ops.`,
       JSON.stringify({
         request: cleaned.slice(0, 800),
         childAge: age,

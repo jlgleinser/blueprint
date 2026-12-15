@@ -770,7 +770,7 @@ export function makePlanPdf(inp: PdfInput): Uint8Array {
   };
 
   // Header
-  const brand = inp.brand ?? "Blueprint For a Man";
+  const brand = inp.brand ?? "Blueprint for a Life";
   text(PM, y - 10, brand.toUpperCase(), 10, true, PDF_ACCENT);
   y -= 14;
   para("My 2027 Plan", 26, true, PDF_INK, 0, 2);

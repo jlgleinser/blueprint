@@ -77,7 +77,7 @@ export function HomePage() {
         <div>
           <p className="kicker">Parents guiding sons, 13 and up</p>
           <h2>A deliberate plan for the man he is becoming.</h2>
-          <p className="home-lead">Blueprint For a Man helps you walk a son toward a life he chose on purpose. You sign up, invite him, and keep a private picture of what you hope for. He ranks what matters and leaves with a year he can practice. The longer map of decisions stays beside that year, from school and work through the commitments that come later.</p>
+          <p className="home-lead">Blueprint for a Life helps you walk a son toward a life he chose on purpose. You sign up, invite him, and keep a private picture of what you hope for. He ranks what matters and leaves with a year he can practice. The longer map of decisions stays beside that year, from school and work through the commitments that come later.</p>
           <div className="row hero-actions">
             <a className="btn primary" href="/signup">Sign up</a>
             <a className="btn" href="/login">Log in</a>

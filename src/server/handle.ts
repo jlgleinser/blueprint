@@ -6,10 +6,10 @@ import { parseProfile } from "../domain/profile";
 import { draftsFromRows, periodKeyFor, summarize } from "../domain/tasks";
 import { utcDate } from "./age";
 import { createAiClient } from "./ai";
-import { hashToken, login, signup, startSession } from "./auth-service";
+import { changePassword, hashToken, login, signup, startSession, updateAccount } from "./auth-service";
 import { currentAge } from "./age";
 import { childMapView, acceptChildInvite, acceptGuardianInvite, confirmEdit, createChildInvite, createGuardianInvite, parentChildPayload, proposeEdit, resetPassword, resetRequest, saveParentSurvey, saveSchedule, setMapChoice, undoEdit } from "./family-service";
-import { privateParentText, questionsEchoPrivate } from "../domain/family";
+import { lifeMapForChild, privateParentText, questionsEchoPrivate } from "../domain/family";
 import { buildContext, checkedAnswers, generateQuestions, interpretAnswers } from "./refine-logic";
 import { sendEmail } from "./email";
 import { StoreUnavailableError, getStore, type QaRecord, type Store, type UserRecord } from "./store";
@@ -164,7 +164,9 @@ async function parentChildren(store: Store, parentId: string) {
   for (const link of links) {
     const child = await store.findUserById(link.childId);
     if (!child) continue;
-    children.push({ id: child.id, name: child.displayName, kind: link.kind, emailVerified: Boolean(child.emailVerifiedAt) });
+    const record = await store.getChildRecord(child.id);
+    const mapId = lifeMapForChild(record?.enrollment ?? null, record?.selfReport ?? null, record?.map ?? null).id;
+    children.push({ id: child.id, name: child.displayName, kind: link.kind, emailVerified: Boolean(child.emailVerifiedAt), mapId });
   }
   return children;
 }
@@ -238,6 +240,22 @@ async function route(req: Request, store: Store, path: string): Promise<Response
     const headers = new Headers();
     headers.append("set-cookie", cookie(result.token, req, SESSION_MAX_AGE));
     return json({ ok: true, needsOnboarding: !result.user.onboardingDone, needsRefinement: result.user.onboardingDone }, 200, headers);
+  }
+
+  if (req.method === "POST" && path === "/api/account") {
+    const auth = await sessionUser(req, store);
+    if (!auth) return json({ error: "Log in to update your profile." }, 401);
+    const result = await updateAccount(store, auth.user, await readBody(req));
+    if (!result.ok) return json({ error: result.error }, result.status);
+    return json({ ok: true, user: { displayName: result.user.displayName, email: result.user.email } });
+  }
+  if (req.method === "POST" && path === "/api/account/password") {
+    const auth = await sessionUser(req, store);
+    if (!auth) return json({ error: "Log in to change your password." }, 401);
+    const body = await readBody(req);
+    const result = await changePassword(store, auth.user, body.currentPassword, body.password);
+    if (!result.ok) return json({ error: result.error }, result.status);
+    return json({ ok: true });
   }
 
   if (req.method === "POST" && path === "/api/auth/logout") {

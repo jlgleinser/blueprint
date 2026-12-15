@@ -119,6 +119,22 @@ class PgStore implements Store {
       throw error;
     }
   }
+  async updateAccount(id: string, patch: { displayName?: string; email?: string; emailVerifiedAt?: string | null }): Promise<"ok" | "taken"> {
+    try {
+      await this.pool.query(
+        `UPDATE users SET
+           display_name = COALESCE($2, display_name),
+           email = COALESCE($3, email),
+           email_verified_at = CASE WHEN $4::boolean THEN $5::timestamptz ELSE email_verified_at END
+         WHERE id = $1`,
+        [id, patch.displayName ?? null, patch.email ?? null, patch.emailVerifiedAt !== undefined, patch.emailVerifiedAt ?? null],
+      );
+      return "ok";
+    } catch (error) {
+      if ((error as { code?: string }).code === "23505") return "taken";
+      throw error;
+    }
+  }
   async updateUser(id: string, patch: Partial<Pick<UserRecord, "displayName" | "onboarding" | "onboardingDone" | "emailVerifiedAt" | "timezone">>): Promise<void> {
     await this.pool.query(
       `UPDATE users SET

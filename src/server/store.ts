@@ -135,6 +135,7 @@ export interface Store {
   findUserById(id: string): Promise<UserRecord | null>;
   createUser(user: UserRecord): Promise<"ok" | "taken">;
   updateUser(id: string, patch: Partial<Pick<UserRecord, "displayName" | "onboarding" | "onboardingDone" | "emailVerifiedAt" | "timezone">>): Promise<void>;
+  updateAccount(id: string, patch: { displayName?: string; email?: string; emailVerifiedAt?: string | null }): Promise<"ok" | "taken">;
   createSession(session: SessionRecord): Promise<void>;
   findSession(tokenHash: string): Promise<SessionRecord | null>;
   deleteSession(tokenHash: string): Promise<void>;
@@ -248,6 +249,17 @@ class DocStore implements Store {
       if (patch.onboardingDone !== undefined) user.onboardingDone = patch.onboardingDone;
       if (patch.emailVerifiedAt !== undefined) user.emailVerifiedAt = patch.emailVerifiedAt;
       if (patch.timezone !== undefined) user.timezone = patch.timezone;
+    });
+  }
+  updateAccount(id: string, patch: { displayName?: string; email?: string; emailVerifiedAt?: string | null }): Promise<"ok" | "taken"> {
+    return this.tx(() => {
+      const user = this.data.users.find((row) => row.id === id);
+      if (!user) return "ok";
+      if (patch.email && this.data.users.some((row) => row.email === patch.email && row.id !== id)) return "taken";
+      if (patch.displayName !== undefined) user.displayName = patch.displayName;
+      if (patch.email !== undefined) user.email = patch.email;
+      if (patch.emailVerifiedAt !== undefined) user.emailVerifiedAt = patch.emailVerifiedAt;
+      return "ok";
     });
   }
   createSession(session: SessionRecord): Promise<void> {

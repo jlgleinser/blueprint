@@ -5,6 +5,7 @@ import {
 } from "./library";
 import type { PdfInput, PdfRow, Pillar, PlanGoal } from "./library";
 import { isGirlProfile, pillarLabel, presentText } from "./audience";
+import { PRODUCT_NAME } from "./brand";
 import { profileGoalBoost, type Profile } from "./profile";
 
 export interface PlanSelections {
@@ -197,7 +198,7 @@ export function planPdfInput(analysis: Analysis, rows: ResolvedRow[], dateLine: 
   return {
     title: analysis.title,
     subtitle: `${analysis.title} · ${analysis.archeLabel}`,
-    brand: girl ? "Blueprint" : "Blueprint For a Man",
+    brand: PRODUCT_NAME,
     traits: analysis.top5.map((id) => presentText(`${nameOf(id)}: ${statOf(id)?.why ?? ""}`, girl)),
     careers: analysis.careers.slice(0, 5).map((item) => ({
       name: item.career.name,
@@ -220,7 +221,7 @@ export function planText(analysis: Analysis, rows: ResolvedRow[], profile: Profi
   const selected = pdfRows(rows);
   const lines: string[] = [];
   const top = analysis.careers[0]?.career;
-  lines.push(isGirlProfile(profile) ? "BLUEPRINT: MY 2027 PLAN" : "BLUEPRINT FOR A MAN: MY 2027 PLAN");
+  lines.push("BLUEPRINT FOR A LIFE: MY 2027 PLAN");
   lines.push(`${analysis.title} · ${analysis.archeLabel}`);
   if (top) lines.push(`Top career match: ${top.name} (${top.route})`);
   lines.push("");

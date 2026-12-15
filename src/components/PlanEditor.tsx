@@ -3,7 +3,6 @@ import type { Analysis } from "../domain/analyze";
 import { MONTHS, PILLARS, QLABEL } from "../domain/library";
 import { cycleCategory, planCounts, planPdf, planText, resolvePlan, type PlanSelections, type ResolvedLine, type ResolvedRow } from "../domain/plan";
 import type { Profile } from "../domain/profile";
-import { isGirlProfile } from "../domain/audience";
 import { voiceFor } from "../domain/profile";
 import { Button, Segmented } from "./ui";
 
@@ -77,7 +76,7 @@ export function PlanEditor(props: {
     const url = URL.createObjectURL(pdfBytes());
     const link = document.createElement("a");
     link.href = url;
-    link.download = isGirlProfile(props.profile) ? "Blueprint-2027-Plan.pdf" : "Blueprint-For-A-Man-2027-Plan.pdf";
+    link.download = "Blueprint-for-a-Life-2027-Plan.pdf";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
     setPdfMsg("PDF built. If it didn't download, use Open in new tab, or Copy.");

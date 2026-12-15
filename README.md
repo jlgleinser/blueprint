@@ -1,4 +1,4 @@
-# Blueprint For a Man
+# Blueprint for a Life
 
 A video-game-style character builder for young men, ages 13 and up. He ranks what matters, watches a portrait come into focus, and leaves with a one-year plan he can keep tracking after he logs out.
 
